@@ -2,14 +2,15 @@
 
 ## 本地与生产
 
-本地 Compose 提供两台 HTTP/WS 网关、独立 gRPC 业务服务、Worker、Kafka KRaft、MySQL、Redis、MinIO，以及一次性迁移、Kafka topic 与存储初始化。端口只绑定 127.0.0.1，不使用已有电商服务的网络、数据卷或数据库。MySQL/Redis 使用本机已有镜像，MinIO 固定源码版本自行构建。
+本地 Compose 提供两台 HTTP/WS 网关、独立 gRPC 业务服务、Worker、Kafka KRaft、MySQL、Redis、MinIO，以及一次性迁移、Kafka topic 与存储初始化。宿主机端口仅绑定 127.0.0.1，Compose 管理独立网络和数据卷。MySQL、Redis 使用镜像，MinIO 通过固定源码版本构建。
 
-MinIO 的官方源码说明已改为 source-only，仓库目前已归档：[官方仓库](https://github.com/minio/minio)。本地环境遵循用户指定的 MinIO；生产可替换为有维护支持的 S3 兼容服务，只改端点/凭据/bucket。MinIO 本地源码构建不代表获得持续安全维护服务；生产选型需考虑其维护状态。
+MinIO 的官方源码说明已改为 source-only，仓库目前已归档：[官方仓库](https://github.com/minio/minio)。生产可使用有维护支持的 S3 兼容服务，通过环境变量配置端点、凭据和 bucket。MinIO 本地源码构建不代表获得持续安全维护服务；生产选型需考虑其维护状态。
 
 可复现的构建入口：
 
 ```bash
 ./scripts/init-env.sh
+./scripts/init-certs.sh
 # 标准多阶段 Docker 构建：
 docker compose build
 docker compose up -d
@@ -20,14 +21,62 @@ docker compose up -d --no-build
 
 源构建依赖 GitHub 和 Go module proxy 可访问。go.sum 固定和验证 Go 模块；MinIO 固定 commit，构建脚本拒绝错误的源码版本。API 与 MinIO 镜像以非 root UID 65532 运行。部署前在自己的镜像仓库固定已扫描镜像 digest，而非长期跟随浮动 tag。
 
+## 主机调试
+
+保留 Compose 中的 MySQL、Redis、Kafka 和对象存储。按需停止准备在宿主机启动的应用容器，避免端口冲突。以下示例将三个应用角色均切换为本地 Go 进程：
+
+```bash
+./scripts/init-env.sh
+./scripts/init-certs.sh
+docker compose up -d mysql redis kafka minio
+docker compose stop api api2 business worker
+source scripts/local-env.sh
+go run ./cmd/harbor -mode=migrate
+go run ./cmd/harbor -mode=init-storage
+go run ./cmd/harbor -mode=init-kafka
+```
+
+在三个独立终端中分别启动 Business、Gateway 和 Worker。每个终端都从项目根目录加载环境变量。
+
+**Business**
+
+```bash
+source scripts/local-env.sh
+export GRPC_TLS_CA=certs/ca.crt
+export GRPC_TLS_CERT=certs/server.crt
+export GRPC_TLS_KEY=certs/server.key
+export OUTBOX_WORKER_URL=http://127.0.0.1:9090/internal/outbox
+go run ./cmd/harbor -mode=business
+```
+
+**Gateway**
+
+```bash
+source scripts/local-env.sh
+export GRPC_TLS_CA=certs/ca.crt
+export GRPC_TLS_CERT=certs/client.crt
+export GRPC_TLS_KEY=certs/client.key
+go run ./cmd/harbor -mode=api
+```
+
+**Worker**
+
+```bash
+source scripts/local-env.sh
+go run ./cmd/harbor -mode=worker
+```
+
+本地网关默认监听 `http://127.0.0.1:8080`，Business 默认监听 `127.0.0.1:18090` 对应的 gRPC 端口。访问 `/readyz` 检查服务依赖。通过 GoLand 启动时，将对应角色的环境变量和 `-mode` 参数配置到运行配置中。
+
 ## 配置
 
 | 环境变量 | 说明/默认 |
 |---|---|
 | GRPC_BACKEND | 网关远程业务地址；Compose 为 business:18090；网关必填 |
 | GRPC_ADDR / BUSINESS_METRICS_ADDR | 业务 gRPC 默认 :18090，运维默认 :9091 |
-| GRPC_SERVICE_TOKEN | 必填于 RPC 客户端和服务端，至少32字节；init-env.sh 生成，双方一致 |
-| GRPC_TLS_CERT / GRPC_TLS_KEY / GRPC_TLS_CA | 可选服务端证书/私钥与客户端信任CA；跨非可信网络需启用TLS |
+| GRPC_SERVICE_TOKEN | Business 至 Worker 的 Outbox HTTP Bearer 认证，至少 32 字节，由 init-env.sh 生成 |
+| GRPC_TLS_CERT / GRPC_TLS_KEY / GRPC_TLS_CA | Gateway 与 Business 的 mTLS 证书、私钥及信任 CA，必填 |
+| GRPC_TLS_SERVER_NAME | 网关验证服务端证书的 DNS 名称，默认 business |
 | KAFKA_BROKERS / KAFKA_TOPIC | Compose kafka:9092 / harbor-im.events；主机 127.0.0.1:19092 |
 | KAFKA_GROUP_ID | 每个 API 节点不同且重启后稳定，Compose 为 api1/api2 |
 | OUTBOX_CONCURRENCY / PUSH_CONCURRENCY | 原生消费者并发，默认4/8，范围1–64 |
@@ -155,4 +204,4 @@ Redis 临时状态可丢弃，连接重建、在线状态续期；令牌会话�
 
 详细协议、测试和升级步骤见 [Kafka/gRPC 接入](kafka-grpc.md)。Kafka 本地为单节点 KRaft、3个 topic 分区、1副本、1天提示保留，数据保存在本项目 kafka-data 卷；一次性 kafka-volume-init 只修正该卷根目录权限，broker 以 UID1000 运行。本地配置不是生产集群高可用配置。
 
-GRPC_SERVICE_TOKEN 仅用于服务间鉴权，业务层仍验证原始用户访问令牌。gRPC 和 Kafka 的主机端口仅绑定127.0.0.1；Compose内部用明文开发网络。gRPC可配置TLS；Kafka的SASL/TLS尚未接入，不应直接暴露到非可信网络。API readyz 检查业务服务、MySQL、Redis、S3，不将Kafka在线作为消息持久化的前提；Kafka故障通过队列积压和发布/消费指标观察。
+gRPC 强制使用 TLS 1.3 双向认证，业务层仍验证原始用户访问令牌。`GRPC_SERVICE_TOKEN` 用于 Business 与 Worker 的 Outbox HTTP 认证。gRPC 和 Kafka 的主机端口仅绑定 127.0.0.1；Kafka 的 SASL/TLS 尚未接入，适用于受控开发网络。API readyz 检查业务服务、MySQL、Redis、S3，不将Kafka在线作为消息持久化的前提；Kafka故障通过队列积压和发布/消费指标观察。

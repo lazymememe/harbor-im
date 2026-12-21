@@ -1,5 +1,7 @@
 # Worker 低谷与突发负载补测
 
+> 历史测试记录。文中以文件路径标注的原始日志与数据由测试脚本在本地生成。
+
 > 最终选型：生产源码现已改为固定原生 worker（Outbox 4 / 通知 8），agilePool 依赖已移除。以下是切换前的历史测试记录；其中“当前”指当时被测版本。性能测试源码、旧调度器、依赖文件和脚本已保存至 [复现归档](evidence-worker-pool/reproduction/README.md)，不参与日常构建。原始数据保持不变。
 
 
@@ -55,4 +57,4 @@
 
 脚本复用原测试环境初始化，只清理专用库的 outbox/push_jobs/local_notifications，不操作 harbor 数据。性能用非 race 构建；新增测试可编译、全项目 go test -race、go vet 和脚本语法检查通过（默认跳过耗时性能测试）。本轮未变更生产代码，不重复既有完整业务集成套件。
 
-[原始日志](evidence-worker-burst/benchmark.txt) · [完整样本和中位数](evidence-worker-burst/results.json) · [环境](evidence-worker-burst/environment.json) · [单元/race](evidence-worker-burst/unit-race.txt) · [源码校验和](evidence-worker-burst/source-sha256.txt) · [go vet](evidence-worker-burst/vet.txt)
+原始日志（`evidence-worker-burst/benchmark.txt`） · 完整样本和中位数（`evidence-worker-burst/results.json`） · 环境（`evidence-worker-burst/environment.json`） · 单元/race（`evidence-worker-burst/unit-race.txt`） · 源码校验和（`evidence-worker-burst/source-sha256.txt`） · go vet（`evidence-worker-burst/vet.txt`）

@@ -1,5 +1,7 @@
 # 1.1 改进验收记录
 
+> 历史测试记录。文中以文件路径标注的原始日志与数据由测试脚本在本地生成。
+
 本轮聚焦读写锁范围、Worker 调度与租约、关闭推送、会话排序及关键业务类型，并增加多版本迁移、脱敏诊断和快速学习文档。原始 1.0 证据保留在 `docs/evidence`；本轮证据在 `docs/evidence-v2`，不混用旧压测结果。
 
 ## 改进与验证
@@ -18,9 +20,9 @@
 
 全套真实 MySQL/Redis/MinIO + WebSocket E2E + Go race 通过。集成主体约 **41.39 秒**，包执行约 **42.43 秒**；包含原有 11 个功能组、本轮 8 个新增情景，以及 8 个单元/契约测试。
 
-- [完整集成/race 输出](evidence-v2/integration-race.txt)
-- [单元/race 输出](evidence-v2/unit-race.txt)
-- [gofmt、go vet、shell 和 OpenAPI 检查](evidence-v2/static-checks.txt)
+- 完整集成/race 输出（`evidence-v2/integration-race.txt`）
+- 单元/race 输出（`evidence-v2/unit-race.txt`）
+- gofmt、go vet、shell 和 OpenAPI 检查（`evidence-v2/static-checks.txt`）
 
 OpenAPI 1.1.0：50 个路径、59 个操作、63 个 schema；定义和内部引用校验通过，在线文件与交付文件逐字节一致。
 
@@ -28,16 +30,16 @@ OpenAPI 1.1.0：50 个路径、59 个操作、63 个 schema；定义和内部引
 
 升级前已备份数据库和旧源码。停止本项目 API/Worker 后执行 002 增量迁移，再启动新版本。升级前后用户数 **10→10**，消息数 **909→909**，没有删除业务数据；后续演示/压测会继续产生新的测试账号与消息。
 
-- [迁移与重启日志](evidence-v2/upgrade.txt)
-- [保留数据计数](evidence-v2/preserved-data.txt)
-- [已应用版本 1、2](evidence-v2/schema-versions.txt)
-- [最终容器](evidence-v2/compose-ps.txt)
+- 迁移与重启日志（`evidence-v2/upgrade.txt`）
+- 保留数据计数（`evidence-v2/preserved-data.txt`）
+- 已应用版本 1、2（`evidence-v2/schema-versions.txt`）
+- 最终容器（`evidence-v2/compose-ps.txt`）
 
 两个 API 与 Worker 就绪检查均返回 ready。最终目录直接运行 CLI 演示成功，并再次对 api2 执行 SIGKILL、在 api1 恢复消息/撤回/群聊后重启 api2：
 
-- [演示输出](evidence-v2/demo.txt)
-- [节点恢复演练](evidence-v2/node-failure.txt)
-- [Worker 指标](evidence-v2/worker-metrics.txt)
+- 演示输出（`evidence-v2/demo.txt`）
+- 节点恢复演练（`evidence-v2/node-failure.txt`）
+- Worker 指标（`evidence-v2/worker-metrics.txt`）
 
 ## 本轮实测
 
@@ -54,7 +56,7 @@ OpenAPI 1.1.0：50 个路径、59 个操作、63 个 schema；定义和内部引
 | p99 | 84.339 ms |
 | 失败 | 0 |
 
-[原始 JSON](evidence-v2/load-300-c8.json)，时间为 2026-11-07 01:45（Asia/Shanghai）。这是一次短时验证，不足以断言性能提升，也不是 WebSocket 容量测试。
+原始 JSON（`evidence-v2/load-300-c8.json`），时间为 2026-11-07 01:45（Asia/Shanghai）。这是一次短时验证，不足以断言性能提升，也不是 WebSocket 容量测试。
 
 ## 兼容变化与剩余范围
 

@@ -1,11 +1,13 @@
 # Worker agilePool 改造与性能验证
 
+> 历史测试记录。文中以文件路径标注的原始日志与数据由测试脚本在本地生成。
+
 > 最终选型：生产源码现已改为固定原生 worker（Outbox 4 / 通知 8），agilePool 依赖已移除。以下是切换前的历史测试记录；其中“当前”指当时被测版本。性能测试源码、旧调度器、依赖文件和脚本已保存至 [复现归档](evidence-worker-pool/reproduction/README.md)，不参与日常构建。原始数据保持不变。
 
 
 本次仅将 Outbox 与设备通知的消费调度接入 agilePool v2.1.2。默认执行并发分别为 4/8，通过 OUTBOX_CONCURRENCY、PUSH_CONCURRENCY 设置（1–64）；生产依赖中的其他版本不变。WebSocket 长连接循环、消息事务及数据库租约/重试逻辑保持原实现。源码已修改，运行中的 API/Worker 镜像尚未重新构建部署。
 
-最终原生 Worker 已通过全项目 race、真实 MySQL/Redis/MinIO 与 WebSocket 集成/race 及 go vet，集成包约 41.35 秒：[单元/race](evidence-native-worker/unit-race.txt)、[集成/race](evidence-native-worker/integration-race.txt)、[go vet](evidence-native-worker/vet.txt)、[最终源码校验和](evidence-native-worker/source-sha256.txt)。
+最终原生 Worker 已通过全项目 race、真实 MySQL/Redis/MinIO 与 WebSocket 集成/race 及 go vet，集成包约 41.35 秒：单元/race（`evidence-native-worker/unit-race.txt`）、集成/race（`evidence-native-worker/integration-race.txt`）、go vet（`evidence-native-worker/vet.txt`）、最终源码校验和（`evidence-native-worker/source-sha256.txt`）。
 
 ## 结果
 
@@ -31,9 +33,9 @@
 
 ## 方法与范围
 
-- Go 1.27.0，真实 Docker MySQL/Redis；环境见 [environment.json](evidence-worker-pool/environment.json)。独立运行本轮比较，未同时运行集成测试，现有开发服务仍在运行。
+- Go 1.27.0，真实 Docker MySQL/Redis；环境见 `evidence-worker-pool/environment.json`。独立运行本轮比较，未同时运行集成测试，现有开发服务仍在运行。
 - 使用专用 harbor_worker_test 数据库和随机 Redis 命名空间，不修改 harbor 开发数据。复现前删除专用库的 outbox/push_jobs/local_notifications；不会重置其他数据库。
-- 旧串行调度器从改动前源码原样提取到 worker_baseline_test.go，保留在测试文件；[完整改动前 Worker](evidence-worker-pool/worker-before.txt) 可核对。原生并发参照为固定 4 条 Outbox / 8 条推送循环，使用相同 WorkOutbox/WorkPush、任务期限和空轮询间隔。
+- 旧串行调度器从改动前源码原样提取到 worker_baseline_test.go，保留在测试文件；完整改动前 Worker（`evidence-worker-pool/worker-before.txt`） 可核对。原生并发参照为固定 4 条 Outbox / 8 条推送循环，使用相同 WorkOutbox/WorkPush、任务期限和空轮询间隔。
 - 每种场景、每种模式执行三次，轮换运行顺序。所有模式均在测量前预置任务，计时包含调度器冷启动和排空任务时间，不包括注册、迁移、消息生成；没有专门预热。
 - Outbox 真实领取租约、发布 Redis、条件更新数据库；批量预置的是发布任务，不测消息发送事务与客户端接收。
 - 通知使用真实业务消息、权限检查、Redis 在线检查和本地提供方持久化；延迟场景在提供方中增加可取消的 10ms 等待，模拟外部网络延迟，不代表真实 APNs/FCM 性能。
@@ -57,4 +59,4 @@ make vet
 
 性能脚本使用非 race 构建；正确性单独使用 race 构建验证。已通过：全项目 go test -race、真实 MySQL/Redis/MinIO 与 WebSocket 集成/race、go vet、脚本语法检查；覆盖并发上限、取消排空、配置校验、租约过期重领、旧租约写回拒绝、关闭推送、token 轮换和慢推送不阻塞 Outbox。
 
-[27 组原始结果与中位数](evidence-worker-pool/results.json) · [性能原始日志](evidence-worker-pool/benchmark.txt) · [集成/race](evidence-worker-pool/integration-race.txt) · [单元/race](evidence-worker-pool/unit-race.txt) · [源码校验和](evidence-worker-pool/source-sha256.txt)
+27 组原始结果与中位数（`evidence-worker-pool/results.json`） · 性能原始日志（`evidence-worker-pool/benchmark.txt`） · 集成/race（`evidence-worker-pool/integration-race.txt`） · 单元/race（`evidence-worker-pool/unit-race.txt`） · 源码校验和（`evidence-worker-pool/source-sha256.txt`）

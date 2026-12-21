@@ -1,139 +1,211 @@
-# Harbor IM
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="api/chat/harbor-logo-dark.png">
+    <img src="api/chat/harbor-logo.png" width="360" alt="Harbor IM">
+  </picture>
+</p>
 
-独立的 Go 即时通讯服务，附带浏览器聊天前端和可选的 Python 回复/润色助手。使用 MySQL 8.4、Redis、Kafka、gRPC、WebSocket/HTTP、S3 兼容私有对象存储；本地 MinIO 从固定官方源码构建。与任何电商项目无依赖关系。
+<h1 align="center">Harbor IM</h1>
 
-本项目使用 MySQL 消息事务链路，Compose 启动 HTTP/WebSocket 网关、独立 gRPC 业务服务、Worker 与 Kafka。网关通过 gRPC 调用业务事务，Worker 将 Outbox 事件发布到 Kafka，各 API 节点分别消费；MySQL 事件流负责断线恢复。接入说明与验证见 [Kafka/gRPC](docs/kafka-grpc.md)。网关不持有数据库连接；业务调用统一走 gRPC，事件通知统一走 Kafka。
+<p align="center">基于 Go、gRPC 与 Kafka 的即时通信系统，支持可靠消息投递、多设备同步与 Web 聊天。</p>
 
-版本分离与数据库兼容说明见 [项目版本说明](docs/project-versions.md)。
+<p align="center">
+  <a href="https://github.com/lazymemem/harbor-im/actions/workflows/delivery.yml">
+    <img src="https://github.com/lazymemem/harbor-im/actions/workflows/delivery.yml/badge.svg" alt="CI">
+  </a>
+</p>
 
-## 快速学习
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#系统架构">系统架构</a> ·
+  <a href="#性能测试">性能测试</a> ·
+  <a href="#开发与测试">开发与测试</a> ·
+  <a href="#项目文档">项目文档</a>
+</p>
 
-优先阅读 [快速学习指南](docs/quickstart-learning.md)：用 30–60 分钟跑通演示、跟踪一条消息、理解四种 ID 和事务边界，再按顺序阅读代码。
+Harbor IM 采用独立的接入网关、业务服务与异步 Worker。MySQL 事务保证消息、会话序号及事件的一致性，Kafka 驱动跨网关事件通知，客户端通过持久化事件流恢复断线期间的状态。项目内置 Web 聊天界面，提供 HTTP API 和 WebSocket 协议，并支持可选的 AI 回复与润色服务。
 
-本轮改进及接口兼容变化见 [1.1 升级说明](docs/upgrade-1.1.md)。
+## 核心特性
 
-## 启动
+| 模块 | 功能 |
+| --- | --- |
+| 即时通信 | 单聊、群聊、文本、图片、文件、录音文件、引用、撤回、@ 提及、消息搜索 |
+| 会话与群组 | 会话分页、置顶、免打扰、未读数、群公告、邀请审批、角色与禁言管理 |
+| 多设备同步 | 会话序号、用户事件游标、断线补拉、过期游标快照恢复、送达与已读回执 |
+| 可靠消息 | 客户端消息 ID 幂等、事务 Outbox、异步通知、租约重试与有界任务队列 |
+| 用户与权限 | 注册登录、令牌轮换与撤销、设备管理、好友关系、黑名单、资源访问控制 |
+| 连接与安全 | WebSocket 心跳与背压、Redis 限流、gRPC TLS 1.3 双向认证、S3 私有附件 |
+| 可观测性 | Prometheus 指标、结构化日志、请求 ID、就绪检查、敏感操作审计 |
+| AI 助手 | 参考会话生成回复、润色草稿、三个候选方案，支持 OpenAI 兼容模型接口 |
 
-需要 Go 1.27、Docker Engine + Compose、Git、OpenSSL，Linux 还需要 `acl`（提供 `setfacl`）。在克隆后的项目根目录执行：
+## 快速开始
+
+### 环境要求
+
+- Docker Engine 与 Docker Compose
+- Git、OpenSSL
+- Linux 环境需要 `acl`（提供 `setfacl`）
+- 本地开发和 CLI 示例需要 Go 1.27
+
+### 启动服务
 
 ```bash
+git clone https://github.com/lazymemem/harbor-im.git
+cd harbor-im
+
 ./scripts/init-env.sh
 ./scripts/init-certs.sh
 docker compose up -d --build
+```
+
+初始化脚本会生成本地凭据和 gRPC 开发证书。首次构建需要下载 Go 依赖以及固定版本的 MinIO 源码。
+
+启动完成后，访问 **[Web 聊天](http://127.0.0.1:18080/chat)** 注册账号并开始使用。
+
+```bash
+# 检查网关就绪状态
 curl --fail http://127.0.0.1:18080/readyz
+curl --fail http://127.0.0.1:18081/readyz
+
+# 查看运行状态
+docker compose ps
+
+# 运行 CLI 端到端演示
 go run ./cmd/demo
 ```
 
-已有本地镜像时可以使用 `docker compose up -d --no-build`。如果 Docker 基础镜像拉取不可用、但主机 Go 可用：
-
-```bash
-./scripts/build-local-images.sh
-./scripts/init-env.sh
-./scripts/init-certs.sh
-docker compose up -d --no-build
-```
-
-MinIO 社区版已转为源码分发，不能依赖旧 `minio/minio` 镜像仍可拉取。构建固定在官方 commit `9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a`，详见 [部署说明](docs/deployment.md)。
-
-| 服务 | 本机地址 |
-|---|---|
-| API 1 / API 2 | `127.0.0.1:18080` / `127.0.0.1:18081` |
-| 网页聊天 | [127.0.0.1:18080/chat](http://127.0.0.1:18080/chat) |
-| gRPC 业务服务 / 运维 | `127.0.0.1:18090` / `127.0.0.1:19091` |
-| Kafka（本机开发） | `127.0.0.1:19092` |
+| 服务 | 本地地址 |
+| --- | --- |
+| Web 聊天 / HTTP API | `http://127.0.0.1:18080`、`http://127.0.0.1:18081` |
+| OpenAPI | [API 规范](api/openapi.json) · `/openapi.json` |
 | WebSocket | `/v1/ws`，连接后第一帧认证 |
-| OpenAPI | `/openapi.json`，或 [JSON 文件](api/openapi.json) |
-| MySQL / Redis | `127.0.0.1:13316` / `127.0.0.1:16389` |
-| MinIO S3 / Console | `127.0.0.1:19010` / `127.0.0.1:19011` |
+| gRPC 业务服务 | `127.0.0.1:18090` |
+| Business / Worker 运维接口 | `127.0.0.1:19091` / `127.0.0.1:19090` |
+| MySQL / Redis / Kafka | `13316` / `16389` / `19092` |
+| MinIO API / Console | `19010` / `19011` |
 
-网页聊天由网关与 API 同源提供。使用旧镜像的本地环境可运行 `docker compose up -d --build business api api2` 更新页面与会话接口。通过其他域名访问时，将页面的完整来源加入 `ALLOWED_ORIGINS`，以便浏览器建立 WebSocket 连接。
+可在 `.env` 中配置允许访问的站点、事件保留周期及 Worker 并发数。配置项、TLS、数据备份和故障排查见[部署文档](docs/deployment.md)。停止服务使用 `docker compose down`，数据卷默认保留。
 
-`.env` 由脚本生成随机开发凭据，权限 0600，不进入版本库。**不要将本地 Compose 的管理端口暴露到公网**。退出环境使用 `docker compose down`，默认保留数据卷。
+如果已经构建镜像，可以使用 `docker compose up -d --no-build`。主机编译、容器打包和原生 Go 调试流程见[部署文档](docs/deployment.md)与 [Kafka/gRPC 配置](docs/kafka-grpc.md)。
 
-## 已实现的功能
+### 启用 AI 助手（可选）
 
-- 网页聊天前端：登录或注册后可查找用户、处理好友申请、发起私聊、创建群和邀请好友。会话支持实时刷新、未读、历史翻页、关键词搜索、引用、撤回和附件收发。助手启用后可直接在输入框旁生成或润色草稿。静态页面由 Go 网关提供，构建时无需 Node。
-
-- 可选 Python 对话助手：输入框为空时参考近期聊天生成三个回复；有草稿时生成三个润色版本。选择候选填入输入框，用户确认后发送。配置、接口和演示页见 [智能回复与润色](docs/assistant.md)。
-
-- 注册、登录、刷新轮换、退出、bcrypt 密码哈希；设备/会话查询、撤销、踢下线；资料和头像；登录限流。
-- 用户搜索、好友申请/同意/拒绝/删除/备注、双向黑名单约束。
-- 单聊唯一化、群聊、会话分页、置顶、免打扰、隐藏、个人历史清空、精确未读数。
-- 群创建/解散、邀请/申请/审批、退出/移除、三种角色、转让、名称/公告、全员/个人禁言。
-- 文本、图片、文件、录音文件、引用、@成员/@全体；历史游标、撤回、个人删除、按当前权限过滤的会话内搜索。
-- 会话消息序号、内容指纹幂等、事务 Outbox、用户事件流、默认保留同步事件 24 小时、过期快照恢复。
-- WebSocket 心跳、连接限额、过期/撤销处理、有限队列、慢连接断开；多设备、跨实例、断线补拉；私密的近似在线状态。
-- 单聊设备送达/用户已读、群成员读游标和已读人数，无逐群消息×成员的回执表。
-- 真实 S3 上传下载、内容类型/大小/归属/访问控制、私有对象、24 小时未引用附件清理。
-- 持久化设备通知任务、去重、退避重试、失败记录、无效设备停用、可替换提供方；本地通知可通过 API 查询验证。
-- 请求关联 ID、结构化日志、健康/就绪、Prometheus 指标、敏感操作审计、迁移校验、优雅停机。
-
-Worker 使用固定数量的原生 goroutine 分别消费 Outbox 和通知，默认并发 4/8，可通过 `OUTBOX_CONCURRENCY`、`PUSH_CONCURRENCY` 设置（1–64）。选型过程与历史性能对比见 [Worker 并发验证](docs/worker-performance.md)。
-
-Compose 默认启用 Outbox 直接投递：业务事务同时写入首次租约，提交后通过有界队列将任务 JSON 发给独立 Worker，正常路径无需重新查询 Outbox；队列满或投递失败由原有租约扫描恢复。配置及限制见 [Kafka/gRPC](docs/kafka-grpc.md)，局部前后性能对比见 [直接投递测试](docs/evidence-outbox-direct-20261128/RESULTS.md)。
-
-5000 在线、每秒200条、固定12000条消息的真实链路P95/P99历史对比见 [5000在线测试](docs/evidence-outbox-5000-20261128/RESULTS.md)，复现脚本为 `bash scripts/test-outbox-5000.sh direct`。
-
-收件人取得正文 P99 ≤ 50ms 的优化、完整复测和资源记录见 [正文延迟优化验证](docs/evidence-p99-50ms-20261128/RESULTS.md)。使用 `BENCH_BODY_P99_MS=50 bash scripts/test-outbox-5000.sh direct` 同时检查消息完整性及延迟预算；测试会使用独立依赖并在结束后清理，保留主机可用内存保护。
-
-500 人群写入对照可分别运行 `bash scripts/test-outbox-5000.sh group-hot` 和 `bash scripts/test-outbox-5000.sh group-spread`。两种场景均每 320 ms 并发发送 8 条，共 200 条；前者集中到一个群，后者均分到四个成员互不重叠的群。输出包含持久化 ACK 分位数、MySQL 累计行锁等待时间、事件和 Outbox 行数。群成员均离线，此场景衡量写入性能。私聊收件人正文的 15 ms 验收可用 `BENCH_BODY_P99_MS=15 bash scripts/test-outbox-5000.sh direct`。本次私聊同机基线为 49.105 ms，优化后两轮分别为 37.550 ms 和 38.317 ms。详见[私聊和群聊压测记录](docs/message-latency-20261130.json)。
-
-业务规则和接口边界见 [业务语义](docs/semantics.md)，不要把服务端 ACK 当作设备送达或用户已读。
-
-## 验证与开发
+在 `.env` 中设置 `LLM_BASE_URL`、`LLM_API_KEY` 和 `LLM_MODEL`，然后启动助手服务：
 
 ```bash
-make fmt
-make vet
-make test                 # 单元测试 + race；没有依赖配置时明确 SKIP 集成测试
-make distributed          # 真实 Kafka + gRPC + 双网关 + 故障恢复/race
-make integration          # 真实 MySQL/Redis/MinIO + WebSocket E2E + race
-make demo                 # 两个用户、两个 API、多设备、私聊/群聊、补拉/撤回
-./scripts/test-node-failure.sh  # 仅杀掉本项目 api2，验证恢复并自动重启
-make load                 # 默认 300 次发送，8 个并行 HTTP 请求，输出实际测量 JSON
+docker compose --profile assistant up -d --build
 ```
 
-集成测试仅重置专用 `harbor_test` 数据库；开发数据在 `harbor`。Redis 测试使用独立命名空间，文件用 `harbor-test` bucket。测试脚本绝不操作其他 Compose 项目。
+在聊天输入框中使用回复或润色功能，选择候选后可继续编辑并发送。支持的模型接口、响应格式与配置说明见 [AI 助手文档](docs/assistant.md)。
 
-主机调试：
+## 系统架构
+
+```mermaid
+flowchart LR
+    Client[Web / CLI / API Client] -->|HTTP / WebSocket| Gateway[Gateway A / B]
+    Gateway -->|gRPC mTLS| Business[Business Service]
+    Gateway --> Redis[(Redis)]
+    Gateway --> S3[(S3 / MinIO)]
+    Business --> Redis
+    Business --> MySQL[(MySQL)]
+    Business -->|Committed Outbox tasks| Worker[Worker]
+    Worker -->|Lease / Retry| MySQL
+    Worker -->|Event notifications| Kafka[(Kafka)]
+    Kafka -->|Independent consumer groups| Gateway
+    Gateway -.->|HTTP| Assistant[AI Assistant]
+```
+
+| 组件 | 职责 |
+| --- | --- |
+| Gateway | HTTP/WS 接入、连接管理、限流、附件代理、Kafka 消费与事件分发 |
+| Business | 实时鉴权、业务事务、消息序号分配、历史查询、用户事件同步 |
+| Worker | Outbox 发布、通知任务、失败重试与定期清理 |
+| MySQL | 消息、会话、成员、设备、用户事件及 Outbox 的持久化存储 |
+| Kafka | 按用户键发布事件提示，各网关通过独立消费组接收 |
+| Redis | 分布式限流与在线状态 |
+| S3 / MinIO | 私有附件对象存储 |
+| Assistant | Python/FastAPI 服务，通过兼容的模型接口生成回复与润色候选 |
+
+### 消息链路
+
+1. Gateway 接收消息命令，通过 gRPC 调用 Business。
+2. Business 在 MySQL 事务内校验权限、处理幂等键、分配消息序号，并写入消息、用户事件和 Outbox。
+3. 事务提交成功后，客户端收到 `server_received` ACK。
+4. Worker 发布 Kafka 事件提示，各网关唤醒关联连接。
+5. Gateway 按用户事件游标读取持久化事件并通过 WebSocket 分发。客户端重连后从已确认的游标续传。
+
+消息持久化 ACK、设备送达与用户已读分别具有独立语义。详细设计见[系统架构](docs/architecture.md)、[消息与同步语义](docs/semantics.md)和 [Kafka/gRPC 链路](docs/kafka-grpc.md)。
+
+## 性能测试
+
+以下数据来自仓库中的历史实测报告，包含测试资源、负载模型及复现方法。
+
+### 跨网关私聊端到端延迟
+
+5,000 个在线 WebSocket 连接，2,500 组跨网关私聊，每秒 200 条消息，持续 60 秒。收件人接收事件后通过 HTTP 获取并验证消息正文，共 12,000 条消息。
+
+| 指标 | P95 | P99 |
+| --- | ---: | ---: |
+| 持久化 ACK | 26.18 ms | 32.09 ms |
+| 收件人收到事件 | 33.60 ms | 41.50 ms |
+| 收件人取得正文 | 37.32 ms | 46.29 ms |
+
+[完整实测报告](docs/evidence-p99-50ms-20261128/RESULTS.md) · [压测脚本](scripts/test-outbox-5000.sh)
+
+### 500 人群消息批量持久化
+
+单个 500 人群，200 条文本消息，8 条并发突发，MySQL 实例限制为 1 CPU、512 MiB 内存。以下为预热后 3 轮中位数，测试范围为业务服务与 MySQL 持久化链路。
+
+| 指标 | 单条事务 | 批量事务 |
+| --- | ---: | ---: |
+| 持久化吞吐 | 37.71 msg/s | 73.18 msg/s |
+| ACK P95 | 222.65 ms | 151.61 ms |
+| 事务数 | 200 | 25 |
+
+[批量发送实测报告](docs/evidence-send-batching-20261218/RESULTS.md)
+
+## 开发与测试
 
 ```bash
-source scripts/local-env.sh
-go run ./cmd/harbor -mode=migrate
-go run ./cmd/harbor -mode=init-storage
-go run ./cmd/harbor -mode=init-kafka
-# 分别在不同终端加载相同环境，再启动各角色：
-go run ./cmd/harbor -mode=business
-go run ./cmd/harbor -mode=api
-go run ./cmd/harbor -mode=worker
-# 主机调试前先停止 Compose 中的对应应用角色，避免监听端口冲突。
-# 详细配置见 docs/kafka-grpc.md；缺失 gRPC/Kafka 配置会明确启动失败。
+make build          # 编译服务
+make test           # Go 单元测试与竞态检查
+make vet            # Go 静态检查
+make integration    # MySQL、Redis、MinIO 等真实依赖集成测试
+make distributed    # Kafka / gRPC 与双网关测试
+make assistant-test # AI 助手测试
+make load           # HTTP 负载测试
 ```
 
-## 目录
+集成测试使用专用测试数据库。代码风格、工具安装、协议生成及数据恢复测试见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ```text
-cmd/harbor        API、Worker、迁移、存储初始化、清理入口
-cmd/demo          不需要前端的完整演示
-cmd/load          可重复的真实 HTTP 压测
-internal/im      Gateway（无SQL）与 Service（业务事务/Worker）
-  config.go      配置加载与校验
-  auth.go / account.go 身份验证、会话与设备
-  relationships.go / conversations.go / groups.go
-  commands_*.go / models.go / send_message.go / messages.go / sync.go
-  operation_transport.go / gateway_commands.go / rpc_commands.go
-  gateway.go / rpc.go / kafka.go / file_transfer.go
-  files.go / queue.go / worker.go / migrate.go
-  http.go / http_routes.go / http_middleware.go / http_requests.go
-  http_account.go / http_messages.go / http_groups.go / http_*.go
-  websocket.go / routes.go
-internal/client  CLI 使用的 HTTP/WS 客户端
-assistant        Python/FastAPI 回复与润色服务、模型适配及测试
-migrations       内嵌、带校验和的 MySQL 迁移
-api              OpenAPI 3.1 文档；api/rpc 为 protobuf 协议与生成代码
-scripts          环境初始化、测试、OpenAPI 生成、镜像构建
-deploy           应用镜像与 MinIO 固定源码镜像
-docs            架构、语义、协议、部署、验收和原始证据
+harbor-im/
+├── api/              # OpenAPI、protobuf、Web 聊天界面
+├── assistant/        # Python/FastAPI AI 助手
+├── cmd/              # 服务入口、CLI 示例、压测工具
+├── internal/
+│   ├── client/       # HTTP / WebSocket 客户端
+│   ├── im/           # 网关、业务服务、消息与异步任务
+│   └── protocol/     # 消息协议
+├── migrations/       # MySQL 迁移及校验和
+├── pkg/rpcsecurity/  # gRPC 双向 TLS 配置
+├── scripts/          # 初始化、测试与构建脚本
+├── deploy/           # 容器构建与反向代理配置
+└── docs/             # 设计文档与性能测试报告
 ```
 
-代码风格、开发工具安装和检查命令见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+## 项目文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [快速学习指南](docs/quickstart-learning.md) | 从启动到源码阅读 |
+| [系统架构](docs/architecture.md) | 服务职责、事务、消息顺序及 Worker 设计 |
+| [消息与同步语义](docs/semantics.md) | 会话、权限、回执及断线恢复规则 |
+| [WebSocket 协议](docs/websocket.md) | 连接、认证、事件、心跳及重连 |
+| [Kafka 与 gRPC](docs/kafka-grpc.md) | RPC、事件通知、mTLS 与故障恢复 |
+| [部署与运维](docs/deployment.md) | 环境配置、TLS、监控、备份与排障 |
+| [AI 助手](docs/assistant.md) | 模型服务配置及接口 |
+| [贡献指南](CONTRIBUTING.md) | 开发规范与测试流程 |
+| [数据库版本兼容](docs/project-versions.md) | MySQL 版本与历史数据迁移 |
+
+历史测试报告位于 `docs/evidence-*`，记录当时源码版本的实验结果。完整原始运行日志和临时快照由测试脚本在本地生成。

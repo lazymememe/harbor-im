@@ -35,7 +35,7 @@ fi
 
 # Compose runs as UID 65532. Grant access only to the leaf keys.
 if [[ "$(uname -s)" == Linux ]]; then
-  if ! command -v setfacl >/dev/null; then
+  if ! command -v setfacl > /dev/null; then
     echo 'Install the acl package (setfacl) to allow the Compose service user to read the leaf keys.' >&2
     exit 1
   fi

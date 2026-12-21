@@ -12,7 +12,7 @@ python -m pip install -r assistant/requirements-dev.txt
 npm ci
 ```
 
-将 `$(go env GOPATH)/bin` 加入 PATH。Node/npm 只用于内置助手页面的开发格式检查，不是 Go 服务运行依赖。
+将 `$(go env GOPATH)/bin` 加入 PATH。Node/npm 用于内置 Web 聊天和助手页面的开发格式检查，不是 Go 服务运行依赖。
 
 ```bash
 make fmt              # 应用格式，包含脚本内嵌的 Python
@@ -49,7 +49,7 @@ make test-tools       # 开发脚本回归测试
 
 `api/rpc/*.pb.go` 和 `api/openapi.json` 由生成器维护，分别使用 `make proto`、`make openapi` 更新。已发布的 SQL 迁移有校验和，修正结构应增加迁移，不能重排旧文件。`docs/evidence*` 与 `output` 中的历史快照不参与格式化，保留其复现价值。
 
-## 干净检出与恢复验收
+## 完整检查与恢复测试
 
 `make check-migrations` 对比嵌入的 SQL 文件、按版本排序的清单和 `migrations/SHA256SUMS`。追加迁移时同步追加新文件的 SHA-256，保留旧版本的摘要。`make check-generated` 在临时目录重新生成并逐字节比较 OpenAPI 和两个 Go RPC 文件。使用 protoc 35.1、protoc-gen-go v1.36.12 和 protoc-gen-go-grpc v1.6.2，安装命令见 `.github/workflows/delivery.yml`。
 
@@ -61,11 +61,11 @@ make ci-dependencies
 make recovery
 ```
 
-真实依赖验收需要 Docker Engine、支持 `!override` 的 Compose，以及本机回环端口。首次运行可用 `docker build -f deploy/Dockerfile.minio -t harbor-minio:source-20251015 .` 准备仓库锁定的 MinIO 镜像。请在已安装助手依赖的 Python 环境中运行。两个目标都使用随机项目名、临时凭据、单独的数据卷和动态回环端口。依赖测试显式核对 Kafka/gRPC、Python 助手、清理、Outbox 和 Push 用例的 PASS 记录，缺失或跳过即失败。普通 Go race 命令会列出有环境门控的 SKIP。性能压测由专用脚本单独执行。
+真实依赖测试需要 Docker Engine、支持 `!override` 的 Compose，以及本机回环端口。首次运行可用 `docker build -f deploy/Dockerfile.minio -t harbor-minio:source-20251015 .` 准备仓库锁定的 MinIO 镜像。请在已安装助手依赖的 Python 环境中运行。两个目标都使用随机项目名、临时凭据、单独的数据卷和动态回环端口。依赖测试显式核对 Kafka/gRPC、Python 助手、清理、Outbox 和 Push 用例的 PASS 记录，缺失或跳过即失败。普通 Go race 命令会列出有环境门控的 SKIP。性能压测由专用脚本单独执行。
 
 `make recovery` 在源端通过应用创建三个用户、私聊、文本和文件消息。客户端在发送前保存游标及会话，独立保存原始附件摘要。写入进程退出后执行 MySQL 逻辑备份和单节点 MinIO 停机卷归档。源卷释放后在另一项目的空卷中还原，使用新 Redis，通过原会话验证正文、文件引用与 SHA-256、非成员拒绝访问，以及分页补拉和追平后的空页。耗时从开始创建目标环境到所有断言通过，包含服务就绪等待。临时凭据、客户端状态和备份在演练结束时清理。
 
-交付索引保留 `.env.example`、源码、迁移及历史 Markdown 报告；原始验收快照、IDE 配置、`output/` 和本地环境文件留在工作目录。旧报告提到的原始日志可在原验收目录中查看。用下面的命令按路径复核索引，输出为空表示没有相应条目。
+版本库包含 `.env.example`、源码、迁移及历史 Markdown 报告。运行日志、临时快照、IDE 配置、`output/`、本地环境文件和证书私钥由开发环境管理。使用以下命令检查索引与未跟踪的源码文件。
 
 ```bash
 git ls-files -ci --exclude-standard

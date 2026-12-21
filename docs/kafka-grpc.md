@@ -14,7 +14,7 @@ sequenceDiagram
     participant K as Kafka
     participant G as API A/B 独立消费组
     C->>A: 发送命令与用户 token
-    A->>B: protobuf Execute（服务 token + 原始用户 token）
+    A->>B: protobuf SendMessage（mTLS + 原始用户 token）
     B->>D: 同事务验证权限、写消息、事件、Outbox
     D-->>B: COMMIT
     B-->>A: 持久化结果
@@ -38,7 +38,7 @@ sequenceDiagram
 - 协议在 `api/rpc/business.proto`，生成代码已提供。发送消息和同步事件使用明确的 SendMessage、SyncEvents RPC；注册、登录、历史、群管理和设备等暂通过 Execute 调用。Authenticate 和 Ready 分别处理连接认证与就绪检查。
 - SendMessage 请求和 ACK、SyncEvents 的游标/事件列表均为明确的 protobuf 字段，ID保持int64。同步事件的动态 data 和其余管理/查询结果仍用JSON，解码保留整数精度；尚未重写所有业务 DTO。通用 Execute 明确拒绝上述高频操作，避免同时维护两套RPC协议。
 - 独立 `-mode=business` 进程执行具名 Service 方法：写操作保留 MySQL 事务与事务内鉴权；只读身份查询、空同步和单条正文读取使用实时授权查询。用户身份来自原始访问令牌，网关不能以 user_id 或角色替代用户鉴权。
-- 私有服务凭据至少32字节，通过 metadata 传递；缺失或错误凭据拒绝。调用传递 context，服务端最长15秒；RPC 接收/响应最大8MiB，输入命令最大64KiB。内部错误不返回数据库详情。
+- Gateway 与 Business 使用 TLS 1.3 双向认证，Business 校验客户端证书，Gateway 校验服务端证书。调用传递 context，服务端最长15秒；RPC 接收/响应最大8MiB，输入命令最大64KiB。内部错误不返回数据库详情。
 - 业务 Fault 保留原 HTTP 状态/错误码；传输失败映射503、超时504。配置远端后，不会静默回退本地执行。
 - Gateway 类型没有SQL连接，Compose网关不注入MYSQL_DSN。附件字节由网关代理S3，附件状态/权限及失败重置通过业务RPC检查。网关仅保留协议、连接、Redis限流/在线及对象字节代理。
 
@@ -63,7 +63,7 @@ sequenceDiagram
 
 - `github.com/segmentio/kafka-go v0.4.49`，真实生产/消费；发布批次最大收集等待1ms，Outbox 发布成功等到 RequireAll ACK 后才标记完成。失败保留数据库重试，最多12次；未知发布结果可能重发，因此是至少一次。
 - 提示只含 namespace、user_id、cursor，不包含正文、访问令牌或附件URL。按 namespace:user_id 分区，三个分区；多个发布者可能乱序，客户端仍按 MySQL 事件游标读取。
-- Compose 的网关组分别为 `harbor-im.api1` 与 `harbor-im.api2`。每个 API 节点必须有独立且稳定的 KAFKA_GROUP_ID，同组会分摊分区，不能保证各节点都被唤醒。
+- Compose 的 `KAFKA_GROUP_ID` 分别为 `api1` 与 `api2`，实际消费组带 Redis 命名空间前缀（默认 `harbor-im.api1` 与 `harbor-im.api2`）。每个 API 节点必须有独立且稳定的 KAFKA_GROUP_ID，同组会分摊分区，不能保证各节点都被唤醒。
 - 消费流程是 FetchMessage → 校验/本地唤醒 → CommitMessages，派发后加入提交队列，每100ms合并提交offset，避免每条提示都串行等待协调器往返。进程退出前未提交的位置可在重启后重放，重复提示不会创建持久化事件；权威恢复游标仍在MySQL。无效或其他命名空间的记录忽略并提交。
 - Kafka 并未替代 MySQL 聊天历史或用户事件流。订阅失败时，每个 socket 仍每秒经业务服务补拉；Kafka 离线不阻止消息事务提交。业务服务离线则返回明确错误。
 - Redis 仅用于限流和在线状态。已移除 Redis 事件发布路径，Kafka 是唯一事件通知通道；未配置 broker 或 topic 会明确启动失败。
@@ -72,6 +72,7 @@ sequenceDiagram
 
 ```bash
 ./scripts/init-env.sh
+./scripts/init-certs.sh
 # 已更新本地镜像时
 docker compose up -d --no-build
 # 新机器按 README 构建，或运行 docker compose up -d --build
@@ -95,7 +96,7 @@ go run ./cmd/demo
 | KAFKA_GROUP_ID | api1、api2；每个网关不同且重启后稳定 |
 | BUSINESS_METRICS_ADDR | 默认 :9091，Compose 主机19091 |
 
-本地 gRPC 和 Kafka 使用受控 Docker 开发网络及 loopback 主机端口。Kafka 为单节点 KRaft、1副本、提示保留1天，未实现生产 SASL/TLS、高可用或灾备；gRPC可配置TLS，本轮验证使用开发网络明文模式。业务服务目前单实例，不宣称服务层高可用。API readyz 检查业务服务/MySQL/Redis/S3，不以Kafka在线为持久化成功前提。
+本地 gRPC 和 Kafka 使用受控 Docker 开发网络及 loopback 主机端口。Kafka 为单节点 KRaft、1副本、提示保留1天，未实现生产 SASL/TLS、高可用或灾备；gRPC 使用 TLS 1.3 双向认证。业务服务目前单实例，不宣称服务层高可用。API readyz 检查业务服务/MySQL/Redis/S3，不以Kafka在线为持久化成功前提。
 
 ## 验证与诊断
 

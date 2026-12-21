@@ -11,8 +11,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/gorilla/websocket"
-
 	"harbor-im/internal/client"
 )
 
@@ -97,38 +95,6 @@ func sendTimed(sender *client.Client, cid int64, key, text string) (sendSample, 
 		Seq:       ack.Seq,
 		MessageID: ack.MessageID,
 	}, nil
-}
-
-func waitMessageCreated(ws *websocket.Conn, cid int64, seq int64) (time.Time, error) {
-	if err := ws.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		return time.Time{}, err
-	}
-
-	for {
-		frame, err := client.ReadFrame(ws)
-		if err != nil {
-			return time.Time{}, err
-		}
-		receivedAt := time.Now()
-
-		if frame.Type == "error" {
-			return time.Time{}, frame.AckError()
-		}
-		if frame.Type != "event" || frame.Event.Kind != "message.created" {
-			continue
-		}
-
-		var location messageLocation
-		err = client.Decode(frame.Event.Data, "event.data", &location, "conversation_id", "seq")
-		if err != nil {
-			return time.Time{}, err
-		}
-
-		if location.ConversationID == cid && location.Seq == seq {
-			return receivedAt, nil
-		}
-
-	}
 }
 
 func fetchMessage(receiver *client.Client, cid int64, seq int64) (FetchMessage, error) {

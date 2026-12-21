@@ -1,5 +1,7 @@
 # 1.0 历史验收记录
 
+> 历史测试记录。文中以文件路径标注的原始日志与数据由测试脚本在本地生成。
+
 本文件保留首版测量与证据；当前 1.1 的变更和验证请看 [1.1 验收记录](verification-1.1.md)。
 
 本记录对应本目录交付的 Go/MySQL 版本。时间采用 Asia/Shanghai；原始压测 JSON 使用 UTC。所有结果来自实际执行，不是预估容量。
@@ -10,7 +12,7 @@
 - Go 1.27.0，Docker Engine 29.7.2，MySQL 8.4.13，Redis 7.4.12。
 - MinIO 从官方 commit `9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a`（RELEASE.2025-10-15T17-29-55Z）自行构建。未注入官方发行版 ldflags，所以 `--version` 显示 DEVELOPMENT.GOGET；源码 revision 已固定，不是伪造发行版本号。
 - 真实 Docker 服务提供 MySQL/Redis/MinIO。集成测试启动两个 Go HTTP/WS 实例；完整 Compose 另运行两个独立 API 容器和一个 Worker。
-- 原始环境信息：[environment.txt](evidence/environment.txt)。
+- 原始环境信息：`evidence/environment.txt`。
 
 ## 格式、静态和文档检查
 
@@ -24,7 +26,7 @@
 | OpenAPI 各 JSON Schema 与内部引用 | PASS；OpenAPI 3.1，50 个路径、59 个操作、62 个 schema |
 | 路由/OpenAPI 契约测试 | PASS，所有 Routes 方法/路径/operationId 均在文档中存在 |
 
-原始证据：[静态检查](evidence/static-checks.txt)、[单元/race](evidence/unit-race.txt)、[完整集成/race](evidence/integration-race.txt)。源码中没有以 TODO、固定成功或空函数替代已声明的业务功能。
+原始证据：静态检查（`evidence/static-checks.txt`）、单元/race（`evidence/unit-race.txt`）、完整集成/race（`evidence/integration-race.txt`）。源码中没有以 TODO、固定成功或空函数替代已声明的业务功能。
 
 ## 功能与测试对应
 
@@ -51,9 +53,9 @@
 
 `cmd/demo` 在两个 API 容器上完成：两个用户注册/登录 → 好友 → WebSocket 私聊 → 服务端 ACK → 设备送达 → 用户已读 → 第二设备同步 → 断线补拉/撤回 → 群邀请与 @全体 → 群已读人数。
 
-`scripts/test-node-failure.sh` 实际向 **harbor-im 的 api2** 发送 SIGKILL，原连接中断后改连 api1，补齐消息与撤回并继续群聊，结束时自动重启 api2。执行通过：[原始演示/故障日志](evidence/node-failure.txt)。没有杀掉或修改现有电商容器。
+`scripts/test-node-failure.sh` 实际向 **harbor-im 的 api2** 发送 SIGKILL，原连接中断后改连 api1，补齐消息与撤回并继续群聊，结束时自动重启 api2。执行通过：原始演示/故障日志（`evidence/node-failure.txt`）。没有杀掉或修改现有电商容器。
 
-两个 API 的 readyz 均返回 ready，Worker metrics 可访问，测试后 Outbox pending 为 0：[运行容器](evidence/compose-ps.txt)、[Worker 指标](evidence/worker-metrics.txt)。
+两个 API 的 readyz 均返回 ready，Worker metrics 可访问，测试后 Outbox pending 为 0：运行容器（`evidence/compose-ps.txt`）、Worker 指标（`evidence/worker-metrics.txt`）。
 
 ## 实测压测
 
@@ -64,7 +66,7 @@
 | 2026-11-07 00:55 | 300 | 8 | 2.614 s | 114.77 次/s | 69.54 ms | 82.41 ms | 89.93 ms | 0 |
 | 2026-11-07 00:57 | 600 | 32 | 4.592 s | 130.66 次/s | 245.13 ms | 286.76 ms | 297.84 ms | 0 |
 
-原始 JSON：[300/8](evidence/load-300-c8.json)、[600/32](evidence/load-600-c32.json)。单会话顺序锁和用户事件锁会串行化写入，所以加并发会增加排队延迟。不能用这些数据推导“支持 N 万用户/连接”。
+原始 JSON：300/8（`evidence/load-300-c8.json`）、600/32（`evidence/load-600-c32.json`）。单会话顺序锁和用户事件锁会串行化写入，所以加并发会增加排队延迟。不能用这些数据推导“支持 N 万用户/连接”。
 
 复现：
 
@@ -77,7 +79,7 @@ go run ./cmd/load -n 600 -c 32
 
 ## 备份恢复
 
-实际执行 backup-mysql.sh，并将导出恢复到全新的 harbor_restore_test 库；源/目标消息各 906 条，用户各 8 条：[比对结果](evidence/mysql-restore.txt)。恢复没有写回 harbor，也没有改动 harbor_test 或现有电商数据库。
+实际执行 backup-mysql.sh，并将导出恢复到全新的 harbor_restore_test 库；源/目标消息各 906 条，用户各 8 条：比对结果（`evidence/mysql-restore.txt`）。恢复没有写回 harbor，也没有改动 harbor_test 或现有电商数据库。
 
 此验证覆盖 SQL 导出和还原，不等同于完整异地灾备演练。MinIO 卷快照/对象版本恢复、跨区域恢复、MySQL 主从切换和 RPO/RTO 仍需在真实基础设施上测试。
 

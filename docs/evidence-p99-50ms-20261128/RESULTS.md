@@ -1,5 +1,7 @@
 # 收件人正文 P99 ≤ 50ms：优化与完整复测
 
+> 历史测试记录。文中以文件路径标注的原始日志与数据由测试脚本在本地生成。
+
 2026-11-28，本地真实依赖测试。最终代码在 **5000 在线、每秒200条、60秒固定12000条** 的场景下，正文端到端 **P95 37.318ms、P99 46.289ms**，严格预算检查通过。
 
 正文端到端从发送端发出前开始计时，直到收件人收到WebSocket事件、通过HTTP取得正文并核验身份、消息ID、序号和内容。它包含通知、客户端排队和HTTP耗时，不是只有服务端处理时间。所有12000条均计入，包括第一条和慢请求；没有截掉冷启动尾部或失败样本。
@@ -32,13 +34,13 @@ Outbox仍随消息事务提交，JSON直接投递沿用已有租约隔离及失�
 
 | 阶段 | 正文 P95 ms | 正文 P99 ms | 50ms预算 |
 |---|---:|---:|---|
-| [current-full](current-full/summary.json) | 42.475 | 57.309 | 未达到50ms |
-| [message-read-full](message-read-full/summary.json) | 39.335 | 50.813 | 未达到50ms |
-| [auth-read-full](auth-read-full/summary.json) | 41.302 | 54.852 | 未达到50ms |
-| [batched-sync-full](batched-sync-full/summary.json) | 38.744 | 48.165 | 通过 |
-| [batched-sync-repeat](batched-sync-repeat/summary.json) | 36.926 | 45.827 | 通过 |
-| [final-full](final-full/summary.json) | 31.041 | 41.406 | 通过 |
-| [final-snapshot-full](final-snapshot-full/summary.json) | 37.318 | 46.289 | 通过 |
+| current-full（`current-full/summary.json`） | 42.475 | 57.309 | 未达到50ms |
+| message-read-full（`message-read-full/summary.json`） | 39.335 | 50.813 | 未达到50ms |
+| auth-read-full（`auth-read-full/summary.json`） | 41.302 | 54.852 | 未达到50ms |
+| batched-sync-full（`batched-sync-full/summary.json`） | 38.744 | 48.165 | 通过 |
+| batched-sync-repeat（`batched-sync-repeat/summary.json`） | 36.926 | 45.827 | 通过 |
+| final-full（`final-full/summary.json`） | 31.041 | 41.406 | 通过 |
+| final-snapshot-full（`final-snapshot-full/summary.json`） | 37.318 | 46.289 | 通过 |
 
 前两轮合批结果分别为48.165ms、45.827ms；修复Kafka初始化后的复测为41.406ms。最后一轮46.289ms包含显式数据库会话隔离级别设置，代表最终源码。全部完整运行均交付12000条并通过正确性检查。诊断用的 `*-short` 是2000条/10秒小循环，保留其失败结果，但不与12000条混合计算分位数。GC诊断未证明GC是主要原因。
 
@@ -46,7 +48,7 @@ Outbox仍随消息事务提交，JSON直接投递沿用已有租约隔离及失�
 
 最终12000条全部收到持久化ACK和收件人正文；最终在线5000。发送错误、同步错误、正文错误、重复、丢弃、异常断连均为0；24000条用户事件直接投递，回退0，Outbox积压0，正文队列0。
 
-最终真实MySQL/Redis/MinIO/Kafka的 `internal/im` 测试和race检查通过，见 [race.txt](safety/race.txt)。覆盖撤销/刷新/过期令牌、用户游标隔离、清空历史、个人删除、后加入成员、退群/解散权限、一致快照、Kafka重启/重复/不可用补拉及事务恢复。仅对隔离测试库将数据库全局默认设为READ-UNCOMMITTED，确认应用连接仍为REPEATABLE-READ。全项目 `go vet` 通过；Shell/Python语法、gofmt和diff检查通过。
+最终真实MySQL/Redis/MinIO/Kafka的 `internal/im` 测试和race检查通过，见 `safety/race.txt`。覆盖撤销/刷新/过期令牌、用户游标隔离、清空历史、个人删除、后加入成员、退群/解散权限、一致快照、Kafka重启/重复/不可用补拉及事务恢复。仅对隔离测试库将数据库全局默认设为READ-UNCOMMITTED，确认应用连接仍为REPEATABLE-READ。全项目 `go vet` 通过；Shell/Python语法、gofmt和diff检查通过。
 
 Python助手未配置而跳过；需专用数据库开关的独立Outbox/Push集成和微基准未在本轮race命令中启用，不将它们算作通过。直接Outbox此前专门验证见 [直接投递测试](../evidence-outbox-direct-20261128/RESULTS.md)，本轮真实压测覆盖24000次成功直接投递，单元测试覆盖有界队列、失败与租约隔离。
 
@@ -70,4 +72,4 @@ bash scripts/test-message-read-safety.sh
 
 脚本使用专用端口和一次性依赖，不应与另一个mysqlbench同时运行。原始数据在 `final-snapshot-full/load.jsonl`、`messages.json`、各服务metrics/log和源码SHA256清单；根目录 `summary.json` 是最终完整结果副本，`comparison.json` 保留完整阶段对比。
 
-最终最大正文延迟80.352ms：本次满足用户指定的 **P99 ≤ 50ms**，不表示每条消息都≤50ms，也不表示附件、群聊或其他机器负载自动满足相同预算。代码已修改并验证，已有运行服务未部署这些修改。
+最终最大正文延迟80.352ms：本次达到 **P99 ≤ 50ms** 的测试目标，不表示每条消息都≤50ms，也不表示附件、群聊或其他机器负载自动满足相同预算。

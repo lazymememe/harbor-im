@@ -25,7 +25,7 @@ LLM_BASE_URL=https://api.openai.com/v1
 LLM_API_KEY=你的模型服务密钥
 LLM_MODEL=你的模型名称
 LLM_RESPONSE_FORMAT=json_schema
-ALLOWED_ORIGINS=http://localhost:8080,http://127.0.0.1:18080,http://127.0.0.1:18081
+ALLOWED_ORIGINS=http://localhost:8080,http://127.0.0.1:8080,http://localhost:18080,http://127.0.0.1:18080,http://localhost:18081,http://127.0.0.1:18081
 ```
 
 `LLM_BASE_URL` 是 API 前缀，服务追加 `/chat/completions`。支持 Structured Outputs 的模型使用 `json_schema`；兼容提供方只支持 JSON 模式时改为 `json_object`；不支持 `response_format` 时改为 `none`。三种模式都强制本地校验恰好三个、非空、互不相同、每条不超过 4000 字符的候选，失败返回明确错误，不用固定文案冒充模型结果。
@@ -34,6 +34,7 @@ Docker Compose 启动完整环境与助手：
 
 ```bash
 ./scripts/init-env.sh
+./scripts/init-certs.sh
 docker compose --profile assistant up -d --build
 ```
 
@@ -51,12 +52,15 @@ python -m uvicorn assistant.app:app --host 127.0.0.1 --port 8092 --no-access-log
 
 # 终端 2：沿用原有业务服务/Kafka/存储；启动主机网关前停掉占用端口的网关
 source scripts/local-env.sh
+export GRPC_TLS_CA=certs/ca.crt
+export GRPC_TLS_CERT=certs/client.crt
+export GRPC_TLS_KEY=certs/client.key
 export ASSISTANT_URL=http://127.0.0.1:8092
 export LISTEN_ADDR=:18080
 go run ./cmd/harbor -mode=api
 ```
 
-演示页：[http://127.0.0.1:18080/assistant](http://127.0.0.1:18080/assistant)。登录已有 Harbor 账号并选择会话，即可测试空输入回复、草稿润色、三个选项及发送。页面展示最近 30 条记录，每 5 秒刷新，不是完整客户端。令牌仅保存在页面内存，刷新页面需重新登录；过期后重新登录。开发环境如访问携带 Origin 的请求被拒绝，需将演示页来源 `http://127.0.0.1:18080` 加入 `ALLOWED_ORIGINS`，多个来源用逗号分隔。
+Web 聊天页面（`/chat`）内置助手功能。独立演示页：[http://127.0.0.1:18080/assistant](http://127.0.0.1:18080/assistant)。登录已有 Harbor 账号并选择会话，即可测试空输入回复、草稿润色、三个选项及发送。页面展示最近 30 条记录，每 5 秒刷新，不是完整客户端。令牌仅保存在页面内存，刷新页面需重新登录；过期后重新登录。开发环境如访问携带 Origin 的请求被拒绝，需将演示页来源 `http://127.0.0.1:18080` 加入 `ALLOWED_ORIGINS`，多个来源用逗号分隔。
 
 ## 前端接入
 

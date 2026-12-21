@@ -1,29 +1,30 @@
 # Harbor IM：快速学习指南
 
-这是一套独立的 Go 即时通讯后端。你可以把它当作“有实时连接、权限控制和可靠消息机制的聊天服务器”。没有前端，所有流程都能用 CLI、HTTP 和数据库查询观察。
+Harbor IM 是基于 Go 的即时通信系统，包含 Web 聊天界面、HTTP/WebSocket 接入、gRPC 业务服务及 Kafka 异步事件通知。可以通过浏览器、CLI、HTTP 和数据库查询观察消息生命周期。
 
 **建议先花 10 分钟跑通，再用 30–60 分钟读一条消息的完整路径。不要一开始从数据库工具函数逐行往下读。**
 
-本文对应改进版 1.1。升级细节见 `docs/upgrade-1.1.md`，完整接口见 `api/openapi.json`，业务边界见 `docs/semantics.md`。
+接口规范见 [OpenAPI](../api/openapi.json)，业务规则见[消息与同步语义](semantics.md)。
 
 ## 1. 先跑起来：只需要这几步
 
 在克隆后的项目根目录执行：
 
 ```bash
-# 本机已构建镜像、已升级数据库时启动：
-docker compose up -d --no-build
+./scripts/init-env.sh
+./scripts/init-certs.sh
+docker compose up -d --build
 
 # 检查依赖是否就绪：
 curl --fail http://127.0.0.1:18080/readyz
 
-# 无前端演示：
+# CLI 端到端演示：
 go run ./cmd/demo
 ```
 
 演示会自动创建两个账号，完成好友、私聊、两个实例的 WebSocket、送达/已读、第二设备同步、断线补拉、撤回、群聊。输出最后有单聊和群的 ID，后面可以用这些 ID 查数据库。
 
-新机器先执行 `./scripts/init-env.sh`、`./scripts/init-certs.sh` 和 `./scripts/build-local-images.sh`，再启动 Compose。构建 MinIO 需要下载固定源码及依赖，第一次会慢一些。旧版 1.0 的环境必须先按升级说明迁移，不能只换 API 镜像。
+Web 聊天入口为 [http://127.0.0.1:18080/chat](http://127.0.0.1:18080/chat)。首次构建需要下载 MinIO 固定源码及依赖，已有镜像时可使用 `docker compose up -d --no-build`。旧版数据迁移见[升级说明](upgrade-1.1.md)。
 
 | 想做什么 | 命令/入口 |
 |---|---|
@@ -43,7 +44,7 @@ go run ./cmd/demo
 
 ```mermaid
 flowchart LR
-    Client[CLI / 未来的客户端] --> API[Go API：HTTP 与 WebSocket]
+    Client[Web / CLI / API 客户端] --> API[Go API：HTTP 与 WebSocket]
     API -->|gRPC| Business[业务服务]
     Business --> DB[(MySQL：权威数据)]
     API --> Redis[(Redis：限流、在线状态)]
@@ -344,7 +345,7 @@ Go 阅读提示：
 
 **实验 C：排序变化。**运行 `SortedConversationCursorAndConcurrentChange`：先取第一页，再给另一个会话发消息，继续旧分页为什么得到 list_changed？
 
-只跑本轮改进测试：
+只跑1.1 版本的专项测试：
 
 ```bash
 ./scripts/test-integration.sh -run 'TestIntegration/V2Improvements'

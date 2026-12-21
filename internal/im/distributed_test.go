@@ -18,9 +18,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
-	"harbor-im/pkg/rpcsecurity"
 
 	pb "harbor-im/api/rpc"
+	"harbor-im/pkg/rpcsecurity"
 )
 
 func TestRPCIntegerPrecisionAndShapes(t *testing.T) {
