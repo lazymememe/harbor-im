@@ -10,8 +10,8 @@
 <p align="center">基于 Go、gRPC 与 Kafka 的即时通信系统，支持可靠消息投递、多设备同步与 Web 聊天。</p>
 
 <p align="center">
-  <a href="https://github.com/lazymemem/harbor-im/actions/workflows/delivery.yml">
-    <img src="https://github.com/lazymemem/harbor-im/actions/workflows/delivery.yml/badge.svg" alt="CI">
+  <a href="https://github.com/lazymememe/harbor-im/actions/workflows/delivery.yml">
+    <img src="https://github.com/lazymememe/harbor-im/actions/workflows/delivery.yml/badge.svg" alt="CI">
   </a>
 </p>
 
@@ -20,7 +20,8 @@
   <a href="#系统架构">系统架构</a> ·
   <a href="#性能测试">性能测试</a> ·
   <a href="#开发与测试">开发与测试</a> ·
-  <a href="#项目文档">项目文档</a>
+  <a href="#项目文档">项目文档</a> ·
+  <a href="#许可证">许可证</a>
 </p>
 
 Harbor IM 采用独立的接入网关、业务服务与异步 Worker。MySQL 事务保证消息、会话序号及事件的一致性，Kafka 驱动跨网关事件通知，客户端通过持久化事件流恢复断线期间的状态。项目内置 Web 聊天界面，提供 HTTP API 和 WebSocket 协议，并支持可选的 AI 回复与润色服务。
@@ -50,7 +51,7 @@ Harbor IM 采用独立的接入网关、业务服务与异步 Worker。MySQL 事
 ### 启动服务
 
 ```bash
-git clone https://github.com/lazymemem/harbor-im.git
+git clone https://github.com/lazymememe/harbor-im.git
 cd harbor-im
 
 ./scripts/init-env.sh
@@ -209,3 +210,9 @@ harbor-im/
 | [数据库版本兼容](docs/project-versions.md) | MySQL 版本与历史数据迁移 |
 
 历史测试报告位于 `docs/evidence-*`，记录当时源码版本的实验结果。完整原始运行日志和临时快照由测试脚本在本地生成。
+
+## 许可证
+
+Harbor IM 采用 [MIT-NC（MIT 风格的非商业许可证）](LICENSE)。允许个人学习、研究及其他非商业用途下的使用、修改与分发，须保留版权声明和完整许可证。商业用途需事先取得版权所有者的书面授权。
+
+第三方组件遵循各自的许可证。
