@@ -1,0 +1,243 @@
+name: harbor-im
+x-storage-env: &storage-env
+  S3_ENDPOINT: http://minio:9000
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run scripts/init-env.sh}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?run scripts/init-env.sh}
+  S3_BUCKET: ${S3_BUCKET:-harbor-im}
+  S3_REGION: ${S3_REGION:-us-east-1}
+x-app: &app
+  build: .
+  image: harbor-im:local
+  environment: &env
+    <<: *storage-env
+    REDIS_ADDR: redis:6379
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/init-env.sh}
+    REDIS_NAMESPACE: ${REDIS_NAMESPACE:-harbor-im}
+    TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+    ACCESS_TTL: ${ACCESS_TTL:-15m}
+    REFRESH_TTL: ${REFRESH_TTL:-720h}
+    RECALL_WINDOW: ${RECALL_WINDOW:-2m}
+    ADMIN_RECALL: ${ADMIN_RECALL:-true}
+    EVENT_RETENTION: ${EVENT_RETENTION:-24h}
+    OUTBOX_CONCURRENCY: ${OUTBOX_CONCURRENCY:-4}
+    PUSH_CONCURRENCY: ${PUSH_CONCURRENCY:-8}
+    SYNC_LOOKUP_BATCHING: ${SYNC_LOOKUP_BATCHING:-true}
+    SEND_MESSAGE_BATCHING: ${SEND_MESSAGE_BATCHING:-true}
+    KAFKA_BROKERS: &kafka-brokers kafka:9092
+    KAFKA_TOPIC: &kafka-topic ${KAFKA_TOPIC:-harbor-im.events}
+    GRPC_SERVICE_TOKEN: ${GRPC_SERVICE_TOKEN:?run scripts/init-env.sh}
+    PUSH_PROVIDER: ${PUSH_PROVIDER:-local}
+    ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:18080,http://127.0.0.1:18080,http://localhost:18081,http://127.0.0.1:18081}
+  depends_on:
+    mysql: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    minio: { condition: service_started }
+  restart: unless-stopped
+x-data-app: &data-app
+  <<: *app
+  environment: &data-env
+    <<: *env
+    MYSQL_DSN: &mysql-dsn harbor:${MYSQL_PASSWORD:?run scripts/init-env.sh}@tcp(mysql:3306)/harbor?parseTime=true&loc=UTC&charset=utf8mb4&interpolateParams=true
+services:
+  kafka-volume-init:
+    image: apache/kafka:3.9.1
+    user: '0:0'
+    entrypoint: /bin/sh
+    command: ['-c', 'chown 1000:1000 /tmp/kraft-combined-logs']
+    volumes: [kafka-data:/tmp/kraft-combined-logs]
+    restart: 'no'
+  kafka:
+    image: apache/kafka:3.9.1
+    depends_on:
+      kafka-volume-init: { condition: service_completed_successfully }
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://127.0.0.1:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports: ['127.0.0.1:19092:19092']
+    volumes: [kafka-data:/tmp/kraft-combined-logs]
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          '/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run scripts/init-env.sh}
+      MYSQL_DATABASE: harbor
+      MYSQL_USER: harbor
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run scripts/init-env.sh}
+    ports: ['127.0.0.1:13316:3306']
+    volumes: [mysql-data:/var/lib/mysql]
+    command:
+      [
+        '--character-set-server=utf8mb4',
+        '--collation-server=utf8mb4_0900_ai_ci',
+        '--ngram-token-size=2',
+      ]
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u harbor harbor -e "SELECT 1"',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/init-env.sh}
+    command: ['sh', '-c', 'exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes']
+    ports: ['127.0.0.1:16389:6379']
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  minio:
+    image: harbor-minio:source-20251015
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.minio
+    command: server /data --console-address ':9001'
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?run scripts/init-env.sh}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?run scripts/init-env.sh}
+    ports: ['127.0.0.1:19010:9000', '127.0.0.1:19011:9001']
+    volumes: [minio-data:/data]
+  migrate:
+    <<: *app
+    command: ['-mode=migrate']
+    restart: 'no'
+    environment:
+      MYSQL_DSN: *mysql-dsn
+    depends_on:
+      mysql: { condition: service_healthy }
+  init-storage:
+    <<: *app
+    command: ['-mode=init-storage']
+    restart: on-failure
+    environment: *storage-env
+    depends_on:
+      minio: { condition: service_started }
+  init-kafka:
+    <<: *app
+    command: ['-mode=init-kafka']
+    restart: on-failure
+    environment:
+      KAFKA_BROKERS: *kafka-brokers
+      KAFKA_TOPIC: *kafka-topic
+    depends_on:
+      kafka: { condition: service_healthy }
+  business:
+    <<: *data-app
+    command: ['-mode=business']
+    environment:
+      <<: *data-env
+      GRPC_ADDR: :18090
+      GRPC_TLS_CA: /certs/ca.crt
+      GRPC_TLS_CERT: /certs/server.crt
+      GRPC_TLS_KEY: /certs/server.key
+      GRPC_TLS_SERVER_NAME: business
+      OUTBOX_WORKER_URL: ${OUTBOX_WORKER_URL-http://worker:9090/internal/outbox}
+    ports: ['127.0.0.1:18090:18090', '127.0.0.1:19091:9091']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    volumes:
+      - ./certs/ca.crt:/certs/ca.crt:ro
+      - ./certs/server.crt:/certs/server.crt:ro
+      - ./certs/server.key:/certs/server.key:ro
+
+  api:
+    <<: *app
+    environment:
+      <<: *env
+      GRPC_BACKEND: business:18090
+      GRPC_TLS_CA: /certs/ca.crt
+      GRPC_TLS_CERT: /certs/client.crt
+      GRPC_TLS_KEY: /certs/client.key
+      GRPC_TLS_SERVER_NAME: business
+      KAFKA_GROUP_ID: api1
+      ASSISTANT_URL: http://assistant:8092
+    ports: ['127.0.0.1:18080:8080']
+    depends_on:
+      business: { condition: service_started }
+      init-kafka: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+      init-storage: { condition: service_completed_successfully }
+    volumes:
+      - ./certs/ca.crt:/certs/ca.crt:ro
+      - ./certs/client.crt:/certs/client.crt:ro
+      - ./certs/client.key:/certs/client.key:ro
+
+  api2:
+    <<: *app
+    environment:
+      <<: *env
+      GRPC_BACKEND: business:18090
+      GRPC_TLS_CA: /certs/ca.crt
+      GRPC_TLS_CERT: /certs/client.crt
+      GRPC_TLS_KEY: /certs/client.key
+      GRPC_TLS_SERVER_NAME: business
+      KAFKA_GROUP_ID: api2
+      ASSISTANT_URL: http://assistant:8092
+    ports: ['127.0.0.1:18081:8080']
+    depends_on:
+      business: { condition: service_started }
+      init-kafka: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+      init-storage: { condition: service_completed_successfully }
+    volumes:
+      - ./certs/ca.crt:/certs/ca.crt:ro
+      - ./certs/client.crt:/certs/client.crt:ro
+      - ./certs/client.key:/certs/client.key:ro
+
+  worker:
+    <<: *data-app
+    command: ['-mode=worker']
+    ports: ['127.0.0.1:19090:9090']
+    depends_on:
+      init-kafka: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+      init-storage: { condition: service_completed_successfully }
+
+  assistant:
+    profiles: [assistant]
+    build:
+      context: .
+      dockerfile: assistant/Dockerfile
+    image: harbor-assistant:local
+    environment:
+      IM_BASE_URL: http://api:8080
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_RESPONSE_FORMAT: ${LLM_RESPONSE_FORMAT:-json_schema}
+    expose: ['8092']
+    restart: unless-stopped
+volumes:
+  kafka-data:
+  mysql-data:
+  redis-data:
+  minio-data:

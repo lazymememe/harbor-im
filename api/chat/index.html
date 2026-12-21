@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Harbor IM</title>
+    <link rel="icon" type="image/png" href="/chat/assets/harbor-icon.png" />
+    <link rel="stylesheet" href="/chat/assets/chat.css" />
+    <script type="module" src="/chat/assets/chat.js"></script>
+  </head>
+  <body>
+    <main id="auth-view" class="auth-view">
+      <section class="auth-art" aria-label="Harbor IM 即时通讯">
+        <div class="brand">
+          <img src="/chat/assets/harbor-logo-dark.png" alt="Harbor IM" width="470" height="104" />
+        </div>
+        <div class="auth-intro">
+          <h1>聊在一起。</h1>
+          <p>私聊、群聊与智能回复，都在同一个工作台。</p>
+        </div>
+        <div class="art" aria-hidden="true">
+          <div class="art-orbit"></div>
+          <div class="art-chat art-one"><i></i><i></i><i></i></div>
+          <div class="art-chat art-two"><i></i><i></i></div>
+          <div class="art-spark">✦</div>
+        </div>
+      </section>
+      <section class="auth-content">
+        <form id="auth-form">
+          <div class="brand mobile-brand">
+            <img src="/chat/assets/harbor-logo.png" alt="Harbor IM" width="470" height="104" />
+          </div>
+          <h2 id="auth-title">登录 Harbor</h2>
+          <p id="auth-description">使用你的账号进入消息工作台。</p>
+          <label
+            >账号<input
+              id="username"
+              name="username"
+              autocomplete="username"
+              required
+              pattern="[a-z0-9_]{3,32}"
+              title="3–32 位小写字母、数字或下划线"
+          /></label>
+          <label id="name-field" hidden
+            >昵称<input
+              id="display-name"
+              name="display-name"
+              maxlength="80"
+              autocomplete="nickname"
+          /></label>
+          <label
+            >密码<input
+              id="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              minlength="12"
+              maxlength="72"
+              required
+          /></label>
+          <p id="auth-error" class="form-status error" role="alert"></p>
+          <button id="auth-submit" class="button primary" type="submit">登 录</button>
+          <button id="auth-toggle" class="text-button" type="button">创建账号</button>
+        </form>
+      </section>
+    </main>
+
+    <main id="workspace" class="workspace" hidden>
+      <aside id="sidebar" class="sidebar" aria-label="工作台导航">
+        <div class="brand">
+          <img src="/chat/assets/harbor-logo.png" alt="Harbor IM" width="470" height="104" />
+        </div>
+        <nav class="tabs" aria-label="工作台">
+          <button id="chats-tab" class="current" type="button" aria-pressed="true">
+            <span aria-hidden="true" class="nav-icon chat-icon"></span>会话
+          </button>
+          <button id="people-tab" type="button" aria-pressed="false">
+            <span aria-hidden="true" class="nav-icon person-icon"></span>联系人
+          </button>
+        </nav>
+
+        <section id="chats-panel" class="side-panel">
+          <div class="side-heading">
+            <h1>消息</h1>
+            <button
+              id="new-chat"
+              type="button"
+              class="icon-button new-button"
+              aria-label="发起会话"
+              title="发起会话"
+            >
+              ＋
+            </button>
+          </div>
+          <label class="search-field"
+            ><span class="search-icon" aria-hidden="true"></span
+            ><input id="chat-filter" type="search" placeholder="筛选会话" aria-label="筛选会话"
+          /></label>
+          <div id="chat-list" class="chat-list" aria-label="会话列表"></div>
+          <button id="more-chats" type="button" class="text-button more-chats" hidden>
+            更多会话
+          </button>
+        </section>
+
+        <section id="people-panel" class="side-panel" hidden>
+          <div class="side-heading"><h1>联系人</h1></div>
+          <form id="people-search" class="search-field">
+            <span class="search-icon" aria-hidden="true"></span>
+            <input
+              id="people-query"
+              type="search"
+              placeholder="按账号或昵称查找"
+              aria-label="查找用户"
+              required
+              minlength="2"
+              maxlength="32"
+            />
+            <button class="text-button" type="submit">查找</button>
+          </form>
+          <div id="people-list" class="people-list"></div>
+        </section>
+
+        <p id="sidebar-status" class="sidebar-status" role="status"></p>
+        <div class="account">
+          <span id="my-avatar" class="avatar"></span>
+          <div>
+            <strong id="my-name"></strong><small id="connection" role="status">正在连接</small>
+          </div>
+          <button
+            id="sign-out"
+            type="button"
+            class="icon-button"
+            aria-label="退出登录"
+            title="退出登录"
+          >
+            ↪
+          </button>
+        </div>
+      </aside>
+
+      <section id="chat-pane" class="chat-pane" aria-label="当前会话">
+        <div id="empty-chat" class="empty-chat">
+          <span class="empty-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h2>从这里开始聊天</h2>
+          <p>选择左侧会话，或发起一段新对话。</p>
+          <button id="empty-new" class="button primary" type="button">发起会话</button>
+        </div>
+        <section id="thread" class="thread" hidden>
+          <header class="thread-header">
+            <button
+              id="mobile-back"
+              class="icon-button mobile-back"
+              aria-label="返回会话列表"
+              type="button"
+            >
+              ‹
+            </button>
+            <span id="thread-avatar" class="avatar" aria-hidden="true"></span>
+            <div class="thread-title">
+              <h2 id="thread-name"></h2>
+              <p id="thread-detail"></p>
+            </div>
+            <div class="thread-actions">
+              <button
+                id="open-search"
+                class="icon-button"
+                aria-label="搜索聊天记录"
+                aria-expanded="false"
+                title="搜索聊天记录"
+                type="button"
+              >
+                <span class="search-icon" aria-hidden="true"></span>
+              </button>
+              <button id="open-members" class="button subtle" type="button" hidden>成员</button>
+            </div>
+          </header>
+          <form id="thread-search" class="thread-search" hidden>
+            <input
+              id="thread-query"
+              type="search"
+              placeholder="搜索当前会话的消息"
+              aria-label="消息关键词"
+              required
+              maxlength="100"
+            />
+            <button class="button subtle" type="submit">搜索</button>
+            <button id="clear-search" class="icon-button" type="button" aria-label="关闭消息搜索">
+              ×
+            </button>
+          </form>
+          <div id="message-scroll" class="message-scroll" tabindex="0" aria-label="聊天记录">
+            <button id="older-messages" class="text-button older" type="button" hidden>
+              加载更早消息
+            </button>
+            <div id="message-list" class="message-list"></div>
+          </div>
+          <div class="composer-area">
+            <p id="notice" class="notice" role="status"></p>
+            <div id="suggestions" class="suggestions" aria-label="智能候选" hidden></div>
+            <form id="composer" class="composer">
+              <div id="reply-preview" class="composer-context" hidden>
+                <span id="reply-text"></span
+                ><button id="remove-reply" class="icon-button" aria-label="取消引用" type="button">
+                  ×
+                </button>
+              </div>
+              <div id="file-preview" class="composer-context" hidden>
+                <span id="file-name"></span
+                ><button id="remove-file" class="icon-button" aria-label="移除附件" type="button">
+                  ×
+                </button>
+              </div>
+              <textarea
+                id="draft"
+                rows="2"
+                placeholder="输入消息…"
+                aria-label="消息内容"
+              ></textarea>
+              <div class="composer-toolbar">
+                <input id="file-input" type="file" hidden />
+                <button id="attach-file" class="button subtle attach" type="button">
+                  <span aria-hidden="true">＋</span> 附件
+                </button>
+                <button
+                  id="assist"
+                  class="button assistant-button"
+                  title="助手会使用当前会话中的相关可见消息和草稿"
+                  type="button"
+                >
+                  <span aria-hidden="true">✦</span><span id="assist-label">帮我回复</span>
+                </button>
+                <span class="composer-shortcut">Shift + Enter 换行</span>
+                <button id="send" class="button primary send-button" type="submit" disabled>
+                  发送 <span aria-hidden="true">↗</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="dialog">
+      <header class="dialog-header">
+        <h2 id="dialog-title"></h2>
+        <button id="dialog-close" class="icon-button" aria-label="关闭" type="button">×</button>
+      </header>
+      <div id="dialog-body" class="dialog-body"></div>
+      <p id="dialog-status" class="form-status" role="status"></p>
+    </dialog>
+  </body>
+</html>

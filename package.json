@@ -1,0 +1,11 @@
+{
+  "name": "harbor-im-dev",
+  "private": true,
+  "scripts": {
+    "format:web": "prettier --write api/assistant.html api/chat",
+    "check:web": "prettier --check api/assistant.html api/chat"
+  },
+  "devDependencies": {
+    "prettier": "3.10.1"
+  }
+}

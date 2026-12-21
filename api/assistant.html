@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Harbor · 对话助手</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family:
+          system-ui,
+          -apple-system,
+          'PingFang SC',
+          sans-serif;
+        color: #203631;
+        background: #f0f4f1;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+        border: 1px solid #cddbd4;
+        border-radius: 10px;
+        padding: 10px 16px;
+        color: #203631;
+        background: white;
+      }
+      button:hover {
+        background: #edf4ef;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      button.primary {
+        color: white;
+        background: #236f54;
+        border-color: #236f54;
+      }
+      :focus-visible {
+        outline: 3px solid #75b99d;
+        outline-offset: 3px;
+      }
+      input,
+      select,
+      textarea {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #cddbd4;
+        border-radius: 10px;
+        background: white;
+        color: inherit;
+      }
+      label {
+        display: block;
+        margin: 16px 0 6px;
+        font-size: 14px;
+      }
+      header {
+        max-width: 1100px;
+        margin: 30px auto 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0 24px;
+      }
+      h1 {
+        font-size: 21px;
+        letter-spacing: 0.04em;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 22px;
+        margin: 0;
+      }
+      p {
+        line-height: 1.6;
+      }
+      .muted {
+        color: #6c8076;
+        font-size: 13px;
+      }
+      #account {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      #login {
+        width: min(420px, calc(100% - 32px));
+        margin: 60px auto;
+        background: white;
+        border: 1px solid #dce5df;
+        border-radius: 20px;
+        padding: 30px;
+      }
+      #login button {
+        margin-top: 22px;
+        width: 100%;
+      }
+      main {
+        max-width: 1052px;
+        margin: 0 auto 24px;
+        display: grid;
+        grid-template-columns: 240px minmax(0, 1fr);
+        height: min(800px, calc(100dvh - 130px));
+        min-height: 520px;
+        background: white;
+        border: 1px solid #dce5df;
+        border-radius: 20px;
+        overflow: hidden;
+      }
+      aside {
+        padding: 22px 18px;
+        border-right: 1px solid #e2eae5;
+        background: #fafcf9;
+      }
+      aside p {
+        margin: 12px 0 20px;
+      }
+      aside button {
+        margin-top: 12px;
+        width: 100%;
+      }
+      .chat {
+        display: flex;
+        min-height: 0;
+        flex-direction: column;
+      }
+      .chat-title {
+        padding: 20px 24px;
+        border-bottom: 1px solid #edf1ed;
+      }
+      .chat-title strong {
+        display: block;
+        margin-bottom: 4px;
+      }
+      #messages {
+        flex: 1;
+        overflow: auto;
+        padding: 20px 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .message {
+        max-width: 85%;
+        align-self: flex-start;
+      }
+      .message.own {
+        align-self: flex-end;
+      }
+      .message small {
+        display: block;
+        color: #75877d;
+        font-size: 11px;
+        margin: 0 6px 5px;
+      }
+      .bubble {
+        background: #f0f4f1;
+        padding: 11px 15px;
+        border-radius: 14px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        line-height: 1.6;
+      }
+      .own .bubble {
+        background: #e0f0e5;
+      }
+      #composer {
+        padding: 18px 24px;
+        border-top: 1px solid #e2eae5;
+      }
+      #composer label {
+        margin-top: 0;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 86px;
+        max-height: 180px;
+        line-height: 1.6;
+      }
+      .toolbar {
+        margin-top: 12px;
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: center;
+      }
+      #assist {
+        background: #f1f7ed;
+        border-color: #bcd3ad;
+      }
+      #candidates {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+      #candidates:empty {
+        display: none;
+      }
+      .candidate {
+        text-align: left;
+        padding: 14px;
+        overflow-wrap: anywhere;
+      }
+      .candidate strong {
+        display: block;
+        color: #397451;
+        font-size: 12px;
+        margin-bottom: 8px;
+      }
+      .candidate span {
+        white-space: pre-wrap;
+        line-height: 1.6;
+        font-size: 14px;
+      }
+      #status {
+        max-width: 1052px;
+        min-height: 24px;
+        margin: 0 auto;
+        padding: 0 12px 16px;
+        color: #6c8076;
+        font-size: 14px;
+      }
+      #status.error {
+        color: #af3c30;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 700px) {
+        header {
+          margin-top: 20px;
+          padding: 0 16px;
+        }
+        main {
+          margin: 0 12px 16px;
+          grid-template-columns: 1fr;
+          height: calc(100dvh - 130px);
+          min-height: 600px;
+        }
+        aside {
+          padding: 12px 16px;
+          border-right: 0;
+          border-bottom: 1px solid #e2eae5;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        aside p,
+        aside label {
+          display: none;
+        }
+        aside select {
+          flex: 1;
+          min-width: 0;
+        }
+        aside button {
+          width: auto;
+          margin: 0;
+        }
+        #candidates {
+          grid-template-columns: 1fr;
+          max-height: 230px;
+          overflow: auto;
+        }
+        #composer,
+        #messages {
+          padding: 14px 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>HARBOR</h1>
+        <span class="muted">让对话更从容</span>
+      </div>
+      <div id="account" hidden>
+        <span id="who" class="muted"></span><button id="logout" type="button">退出</button>
+      </div>
+    </header>
+    <form id="login">
+      <h2>回到你的对话</h2>
+      <p class="muted">登录 Harbor 账号，选择会话后使用回复与润色助手。</p>
+      <label for="username">用户名</label
+      ><input id="username" autocomplete="username" required pattern="[a-z0-9_]{3,32}" />
+      <label for="password">密码</label
+      ><input
+        id="password"
+        type="password"
+        autocomplete="current-password"
+        required
+        minlength="12"
+        maxlength="72"
+      />
+      <button id="login-button" class="primary">登录</button>
+    </form>
+    <main id="workspace" hidden>
+      <aside>
+        <label for="conversations">我的会话</label>
+        <p class="muted">选一段对话，找到合适的表达。</p>
+        <select id="conversations" aria-label="选择会话"></select
+        ><button id="refresh" type="button">刷新会话</button>
+      </aside>
+      <section class="chat" aria-label="聊天窗口">
+        <div class="chat-title">
+          <strong id="chat-name">选择一段对话</strong
+          ><span class="muted">候选内容仅供你选择，选中后仍可编辑。</span>
+        </div>
+        <div id="messages" aria-label="最近聊天记录"></div>
+        <form id="composer">
+          <div id="candidates" aria-label="三个候选答案" aria-live="polite"></div>
+          <label for="draft" class="muted">消息</label
+          ><textarea id="draft" placeholder="输入消息，或留空让助手帮你回复…" disabled></textarea>
+          <div class="toolbar">
+            <button id="assist" type="button" disabled>✦ 帮我回复</button
+            ><span id="hint" class="muted">生成三个候选供你选择</span
+            ><button id="send" class="primary" disabled>发送</button>
+          </div>
+          <p class="muted">助手会将当前会话中相关的可见消息和草稿交给已配置的 AI 服务生成建议。</p>
+        </form>
+      </section>
+    </main>
+    <div id="status" role="status" aria-live="polite"></div>
+    <script>
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      let token = '',
+        uid = 0,
+        cid = '',
+        active = null,
+        generation = 0,
+        historyVersion = 0,
+        sending = false,
+        pendingSend = null;
+      function status(text = '', error = false) {
+        $('status').textContent = text;
+        $('status').className = error ? 'error' : '';
+      }
+      function syncButtons() {
+        const hasDraft = $('draft').value.trim().length > 0;
+        $('assist').textContent = active ? '正在生成…' : hasDraft ? '✦ 帮我润色' : '✦ 帮我回复';
+        $('assist').disabled = !cid || !!active || sending;
+        $('send').disabled = !cid || !hasDraft || sending;
+        $('draft').disabled = !cid || sending;
+      }
+      function invalidate() {
+        generation++;
+        if (active) active.abort();
+        active = null;
+        $('candidates').replaceChildren();
+        syncButtons();
+      }
+      async function api(path, { method = 'GET', body, signal } = {}) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const response = await fetch(path, {
+          method,
+          headers,
+          signal,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          if (response.status === 401 && token) resetSession();
+          throw new Error(result.error?.message || `请求失败 (${response.status})`);
+        }
+        return result.data;
+      }
+      function resetSession() {
+        token = '';
+        uid = 0;
+        cid = '';
+        pendingSend = null;
+        historyVersion++;
+        $('draft').value = '';
+        $('messages').replaceChildren();
+        $('conversations').replaceChildren();
+        invalidate();
+        $('login').hidden = false;
+        $('workspace').hidden = true;
+        $('account').hidden = true;
+      }
+      $('login').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        $('login-button').disabled = true;
+        status('正在登录…');
+        try {
+          const result = await api('/v1/auth/login', {
+            method: 'POST',
+            body: {
+              username: $('username').value,
+              password: $('password').value,
+              device_id: 'assistant-browser',
+              device_name: 'Harbor 对话助手',
+            },
+          });
+          token = result.access_token;
+          uid = result.user_id;
+          $('password').value = '';
+          $('who').textContent = $('username').value;
+          $('login').hidden = true;
+          $('workspace').hidden = false;
+          $('account').hidden = false;
+          await loadConversations();
+        } catch (error) {
+          status(error.message, true);
+        } finally {
+          $('login-button').disabled = false;
+        }
+      });
+      $('logout').addEventListener('click', async () => {
+        try {
+          await api('/v1/auth/logout', { method: 'POST', body: {} });
+        } catch (_) {
+          /* Always clear this browser session. */
+        }
+        resetSession();
+        status('已退出');
+      });
+      async function loadConversations() {
+        invalidate();
+        const session = token,
+          previous = cid;
+        const page = await api('/v1/conversations?limit=200');
+        if (!token || token !== session) return;
+        $('conversations').replaceChildren();
+        for (const item of page.items) {
+          const option = document.createElement('option');
+          option.value = String(item.id);
+          option.textContent =
+            item.name || `${item.kind === 'direct' ? '单聊' : '群聊'} #${item.id}`;
+          $('conversations').append(option);
+        }
+        if (page.items.some((item) => String(item.id) === previous))
+          $('conversations').value = previous;
+        await selectConversation();
+        status(
+          page.items.length
+            ? page.has_more
+              ? '当前显示前 200 个会话'
+              : ''
+            : '还没有会话，请先在 Harbor 中创建对话。',
+        );
+      }
+      async function selectConversation() {
+        cid = $('conversations').value;
+        $('draft').value = '';
+        pendingSend = null;
+        invalidate();
+        status();
+        $('chat-name').textContent =
+          $('conversations').selectedOptions[0]?.textContent || '选择一段对话';
+        $('messages').replaceChildren();
+        if (cid) await loadHistory();
+      }
+      async function loadHistory() {
+        const selected = cid,
+          session = token,
+          version = ++historyVersion;
+        if (!selected) return;
+        const rows = await api(`/v1/conversations/${selected}/messages?limit=30`);
+        if (selected !== cid || session !== token || version !== historyVersion) return;
+        const messages = $('messages'),
+          atBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
+        const fragment = document.createDocumentFragment();
+        for (const item of rows.slice().reverse()) {
+          const own = item.sender_id === uid,
+            block = document.createElement('article');
+          block.className = `message${own ? ' own' : ''}`;
+          const author = document.createElement('small');
+          author.textContent = own ? '我' : `用户 ${item.sender_id}`;
+          const bubble = document.createElement('div');
+          bubble.className = 'bubble';
+          bubble.textContent = item.recalled
+            ? '消息已撤回'
+            : item.kind === 'text'
+              ? item.text
+              : `[${item.kind} 附件] ${item.text || ''}`;
+          block.append(author, bubble);
+          fragment.append(block);
+        }
+        messages.replaceChildren(fragment);
+        if (atBottom) messages.scrollTop = messages.scrollHeight;
+      }
+      $('refresh').addEventListener('click', () =>
+        loadConversations().catch((error) => status(error.message, true)),
+      );
+      $('conversations').addEventListener('change', () =>
+        selectConversation().catch((error) => status(error.message, true)),
+      );
+      $('draft').addEventListener('input', () => {
+        invalidate();
+        status();
+      });
+      $('assist').addEventListener('click', async () => {
+        invalidate();
+        const draft = $('draft').value,
+          selected = cid,
+          version = generation,
+          controller = new AbortController();
+        active = controller;
+        syncButtons();
+        status(draft.trim() ? '正在润色，保留你的原意…' : '正在参考会话中的相关消息…');
+        try {
+          const result = await api(`/v1/conversations/${selected}/suggestions`, {
+            method: 'POST',
+            body: { draft },
+            signal: controller.signal,
+          });
+          if (version !== generation || selected !== cid || draft !== $('draft').value) return;
+          for (const candidate of result.candidates) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'candidate';
+            const label = document.createElement('strong');
+            label.textContent = candidate.label;
+            const text = document.createElement('span');
+            text.textContent = candidate.text;
+            button.append(label, text);
+            button.addEventListener('click', () => {
+              if (version !== generation || selected !== cid) return;
+              $('draft').value = candidate.text;
+              invalidate();
+              $('draft').focus();
+              status('已填入输入框，可以继续编辑后发送。');
+            });
+            $('candidates').append(button);
+          }
+          status('选一条合适的表达，或继续修改你的草稿。');
+        } catch (error) {
+          if (error.name !== 'AbortError' && version === generation) status(error.message, true);
+        } finally {
+          if (active === controller) {
+            active = null;
+            syncButtons();
+          }
+        }
+      });
+      $('composer').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const text = $('draft').value,
+          selected = cid;
+        if (!selected || !text.trim() || sending) return;
+        if ([...text].length > 4000) {
+          status('消息最多 4000 字符。', true);
+          return;
+        }
+        if (!pendingSend || pendingSend.cid !== selected || pendingSend.text !== text)
+          pendingSend = { cid: selected, text, id: crypto.randomUUID() };
+        sending = true;
+        invalidate();
+        try {
+          await api(`/v1/conversations/${selected}/messages`, {
+            method: 'POST',
+            body: { kind: 'text', text, client_msg_id: pendingSend.id },
+          });
+          if (cid === selected && $('draft').value === text) $('draft').value = '';
+          pendingSend = null;
+          status('已发送');
+          await loadHistory();
+        } catch (error) {
+          status(error.message, true);
+        } finally {
+          sending = false;
+          syncButtons();
+        }
+      });
+      let polling = false;
+      setInterval(async () => {
+        if (!token || !cid || document.hidden || polling) return;
+        polling = true;
+        try {
+          await loadHistory();
+        } catch (error) {
+          status(error.message, true);
+        } finally {
+          polling = false;
+        }
+      }, 5000);
+    </script>
+  </body>
+</html>

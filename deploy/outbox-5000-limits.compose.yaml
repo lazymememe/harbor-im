@@ -1,0 +1,23 @@
+# Apply only to the dedicated mysql-bench Compose project, never the app stack.
+services:
+  mysql:
+    mem_limit: 640m
+    memswap_limit: 640m
+    pids_limit: 384
+  redis:
+    mem_limit: 64m
+    memswap_limit: 64m
+    pids_limit: 64
+  minio:
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 128
+    environment:
+      GOMEMLIMIT: 128MiB
+      GOMAXPROCS: 2
+  kafka:
+    mem_limit: 768m
+    memswap_limit: 768m
+    pids_limit: 256
+    environment:
+      KAFKA_OPTS: ${BENCH_KAFKA_JVM_OPTS:-}

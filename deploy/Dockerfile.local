@@ -1,0 +1,9 @@
+FROM scratch
+ARG BINARY=harbor
+COPY bin/${BINARY} /app
+COPY bin/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --chown=65532:65532 deploy/empty /data
+COPY --chown=65532:65532 deploy/empty /tmp
+USER 65532:65532
+ENV HOME=/tmp
+ENTRYPOINT ["/app"]

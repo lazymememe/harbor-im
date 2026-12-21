@@ -1,0 +1,93 @@
+syntax = "proto3";
+package harbor.im.v1;
+option go_package = "harbor-im/api/rpc;rpc";
+
+// Private gateway-to-business protocol. Identity is always revalidated by the
+// business service. JSON payloads retain the public command schemas and int64s.
+service Business {
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+  rpc SyncEvents(SyncEventsRequest) returns (SyncEventsResponse);
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+  rpc Authenticate(AuthenticateRequest) returns (AuthenticateResponse);
+  rpc Ready(ReadyRequest) returns (ReadyResponse);
+}
+
+message Fault {
+  int32 http_status = 1;
+  string code = 2;
+  string message = 3;
+}
+
+message ExecuteRequest {
+  string access_token = 1;
+  string operation = 2;
+  bytes input_json = 3;
+}
+
+message ExecuteResponse {
+  bytes result_json = 1;
+  Fault fault = 2;
+}
+
+message AuthenticateRequest {
+  string access_token = 1;
+}
+
+message AuthenticateResponse {
+  int64 user_id = 1;
+  string session_id = 2;
+  int64 expires_unix_nano = 3;
+  Fault fault = 4;
+}
+
+message ReadyRequest {}
+
+message ReadyResponse {}
+
+// High-traffic commands have explicit protobuf contracts, not JSON commands.
+message SendMessageRequest {
+  string access_token = 1;
+  int64 conversation_id = 2;
+  string client_msg_id = 3;
+
+  string kind = 4;
+  string text = 5;
+  string file_id = 6;
+  int64 reply_seq = 7;
+
+  repeated int64 mentions = 8;
+  bool mention_all = 9;
+}
+message SendMessageResponse {
+  string status = 1;
+  bool duplicate = 2;
+  int64 conversation_id = 3;
+
+  int64 seq = 4;
+  int64 message_id = 5;
+  Fault fault = 6;
+}
+message SyncEventsRequest {
+  string access_token = 1;
+  int64 after = 2;
+  int64 limit = 3;
+  reserved 4;
+  reserved "wait_ms";
+  // Skip the empty-poll probe after a wakeup. The page query validates the session and cursor.
+  bool prefer_page = 5;
+}
+
+message UserEvent {
+  int64 seq = 1;
+  string kind = 2;
+  bytes data_json = 3;
+  string created_at = 4;
+}
+
+message SyncEventsResponse {
+  repeated UserEvent events = 1;
+  int64 next_cursor = 2;
+  int64 high_watermark = 3;
+  bool has_more = 4;
+  Fault fault = 5;
+}

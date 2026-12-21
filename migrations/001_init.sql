@@ -1,0 +1,90 @@
+CREATE TABLE IF NOT EXISTS users (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, username VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+ password_hash VARBINARY(100) NOT NULL, display_name VARCHAR(80) NOT NULL, bio VARCHAR(500) NOT NULL DEFAULT '',
+ avatar_id VARCHAR(32) NOT NULL DEFAULT '', event_seq BIGINT NOT NULL DEFAULT 0, event_floor BIGINT NOT NULL DEFAULT 0,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS sessions (
+ id VARCHAR(32) PRIMARY KEY, user_id BIGINT NOT NULL, device_id VARCHAR(64) NOT NULL, device_name VARCHAR(80) NOT NULL,
+ access_hash BINARY(32) NOT NULL UNIQUE, refresh_hash BINARY(32) NOT NULL UNIQUE,
+ access_expires DATETIME(6) NOT NULL, refresh_expires DATETIME(6) NOT NULL, revoked BOOL NOT NULL DEFAULT FALSE,
+ push_token VARCHAR(256) NOT NULL DEFAULT '', push_disabled BOOL NOT NULL DEFAULT FALSE,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), INDEX(user_id,revoked),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS friendships (
+ user_id BIGINT NOT NULL, peer_id BIGINT NOT NULL, remark VARCHAR(80) NOT NULL DEFAULT '', PRIMARY KEY(user_id,peer_id),
+ FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(peer_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS friend_requests (
+ sender_id BIGINT NOT NULL, recipient_id BIGINT NOT NULL, status VARCHAR(16) NOT NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), PRIMARY KEY(sender_id,recipient_id), INDEX(recipient_id,status)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS blocks (
+ user_id BIGINT NOT NULL, peer_id BIGINT NOT NULL, PRIMARY KEY(user_id,peer_id),
+ FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(peer_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS conversations (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, kind VARCHAR(8) NOT NULL, pair_key VARCHAR(48) NULL UNIQUE,
+ name VARCHAR(100) NOT NULL DEFAULT '', announcement VARCHAR(2000) NOT NULL DEFAULT '', owner_id BIGINT NOT NULL,
+ seq BIGINT NOT NULL DEFAULT 0, muted BOOL NOT NULL DEFAULT FALSE, dissolved BOOL NOT NULL DEFAULT FALSE,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), FOREIGN KEY(owner_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS members (
+ conversation_id BIGINT NOT NULL, user_id BIGINT NOT NULL, role VARCHAR(12) NOT NULL,
+ active BOOL NOT NULL DEFAULT TRUE, joined_seq BIGINT NOT NULL DEFAULT 0, clear_seq BIGINT NOT NULL DEFAULT 0,
+ read_seq BIGINT NOT NULL DEFAULT 0, delivered_seq BIGINT NOT NULL DEFAULT 0,
+ pinned BOOL NOT NULL DEFAULT FALSE, dnd BOOL NOT NULL DEFAULT FALSE, hidden BOOL NOT NULL DEFAULT FALSE,
+ muted_until DATETIME(6) NULL, PRIMARY KEY(conversation_id,user_id), INDEX(user_id,active,conversation_id),
+ FOREIGN KEY(conversation_id) REFERENCES conversations(id), FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS group_requests (
+ conversation_id BIGINT NOT NULL, user_id BIGINT NOT NULL, status VARCHAR(16) NOT NULL,
+ PRIMARY KEY(conversation_id,user_id), FOREIGN KEY(conversation_id) REFERENCES conversations(id), FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS files (
+ id VARCHAR(32) PRIMARY KEY, owner_id BIGINT NOT NULL, name VARCHAR(180) NOT NULL, mime VARCHAR(100) NOT NULL,
+ size BIGINT NOT NULL, object_key VARCHAR(100) NOT NULL UNIQUE, status VARCHAR(16) NOT NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), INDEX(status,created_at), FOREIGN KEY(owner_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS messages (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, conversation_id BIGINT NOT NULL, seq BIGINT NOT NULL, sender_id BIGINT NOT NULL,
+ client_msg_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, fingerprint BINARY(32) NOT NULL,
+ kind VARCHAR(12) NOT NULL, text TEXT NOT NULL, file_id VARCHAR(32) NOT NULL DEFAULT '', reply_seq BIGINT NOT NULL DEFAULT 0,
+ mentions JSON NOT NULL, mention_all BOOL NOT NULL DEFAULT FALSE, recalled BOOL NOT NULL DEFAULT FALSE,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ UNIQUE(conversation_id,seq), UNIQUE(conversation_id,sender_id,client_msg_id), INDEX(file_id),
+ FULLTEXT INDEX message_text(text) WITH PARSER ngram,
+ FOREIGN KEY(conversation_id) REFERENCES conversations(id), FOREIGN KEY(sender_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS message_deletions (
+ user_id BIGINT NOT NULL, message_id BIGINT NOT NULL, PRIMARY KEY(user_id,message_id), FOREIGN KEY(message_id) REFERENCES messages(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS device_receipts (
+ session_id VARCHAR(32) NOT NULL, conversation_id BIGINT NOT NULL, delivered_seq BIGINT NOT NULL,
+ PRIMARY KEY(session_id,conversation_id), FOREIGN KEY(session_id) REFERENCES sessions(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS events (
+ user_id BIGINT NOT NULL, seq BIGINT NOT NULL, kind VARCHAR(40) NOT NULL, data JSON NOT NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), PRIMARY KEY(user_id,seq), INDEX(created_at)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS outbox (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT NOT NULL, event_seq BIGINT NOT NULL,
+ status VARCHAR(12) NOT NULL DEFAULT 'pending', attempts INT NOT NULL DEFAULT 0,
+ available_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), last_error VARCHAR(100) NOT NULL DEFAULT '',
+ UNIQUE(user_id,event_seq), INDEX(status,available_at,id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS push_jobs (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, session_id VARCHAR(32) NOT NULL, conversation_id BIGINT NOT NULL,
+ message_seq BIGINT NOT NULL, status VARCHAR(12) NOT NULL DEFAULT 'pending', attempts INT NOT NULL DEFAULT 0,
+ available_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), last_error VARCHAR(100) NOT NULL DEFAULT '',
+ UNIQUE(session_id,conversation_id,message_seq), INDEX(status,available_at,id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS local_notifications (
+ job_id BIGINT PRIMARY KEY, session_id VARCHAR(32) NOT NULL, conversation_id BIGINT NOT NULL, message_seq BIGINT NOT NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS audit_events (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, actor_id BIGINT NOT NULL, action VARCHAR(40) NOT NULL,
+ target VARCHAR(100) NOT NULL, created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), INDEX(created_at)
+) ENGINE=InnoDB;

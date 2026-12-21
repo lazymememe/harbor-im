@@ -1,0 +1,5 @@
+**
+!bin/harbor
+!bin/minio
+!bin/ca-certificates.crt
+!deploy/empty/.keep
