@@ -7,6 +7,8 @@
 
 <h1 align="center">Harbor IM</h1>
 
+<p align="center">中文 · <a href="README.en.md">English</a></p>
+
 <p align="center">基于 Go、gRPC 与 Kafka 的即时通信系统，支持可靠消息投递、多设备同步与 Web 聊天。</p>
 
 <p align="center">
