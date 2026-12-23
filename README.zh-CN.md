@@ -179,7 +179,7 @@ make assistant-test # AI 助手测试
 make load           # HTTP 负载测试
 ```
 
-集成测试使用专用测试数据库。代码风格、工具安装、协议生成及数据恢复测试见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+集成测试使用专用测试数据库。代码风格、工具安装、协议生成及数据恢复测试见 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)。
 
 ```text
 harbor-im/
@@ -208,7 +208,7 @@ harbor-im/
 | [Kafka 与 gRPC](docs/kafka-grpc.md) | RPC、事件通知、mTLS 与故障恢复 |
 | [部署与运维](docs/deployment.md) | 环境配置、TLS、监控、备份与排障 |
 | [AI 助手](docs/assistant.md) | 模型服务配置及接口 |
-| [贡献指南](CONTRIBUTING.md) | 开发规范与测试流程 |
+| [贡献指南](CONTRIBUTING.zh-CN.md) | 开发规范与测试流程 |
 | [数据库版本兼容](docs/project-versions.md) | MySQL 版本与历史数据迁移 |
 
 历史测试报告位于 `docs/evidence-*`，记录当时源码版本的实验结果。完整原始运行日志和临时快照由测试脚本在本地生成。
