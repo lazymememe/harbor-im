@@ -130,6 +130,7 @@ async function refreshSession(session) {
       .then((credentials) => {
         if (state.session !== session) return;
         session.credentials = credentials;
+        session.socketAuthRejected = false;
         closeSocket(session);
         connect(session);
       })
@@ -253,6 +254,10 @@ function connectionLabel(online) {
   $('connection').textContent = online ? '实时连接已建立' : '正在重连';
 }
 
+function accessExpired(session) {
+  return Date.parse(session.credentials.expires_at) <= Date.now();
+}
+
 function scheduleReconnect(session) {
   if (session.reconnect || state.session !== session) return;
   connectionLabel(false);
@@ -265,8 +270,15 @@ function scheduleReconnect(session) {
 
 async function connect(session) {
   if (state.session !== session || session.socket || session.connecting) return;
+  clearTimeout(session.reconnect);
+  session.reconnect = null;
   session.connecting = true;
   try {
+    // The socket can close before the server's unauthorized frame arrives.
+    if (session.refreshing || session.socketAuthRejected || accessExpired(session)) {
+      await refreshSession(session);
+      if (state.session !== session) return;
+    }
     if (session.cursor === null) {
       const snapshot = await api('/v1/sync/snapshot', {}, session);
       if (state.session !== session) return;
@@ -279,6 +291,7 @@ async function connect(session) {
     session.socket = socket;
     session.connectTimeout = setTimeout(() => socket.close(), 8000);
     socket.addEventListener('open', () => {
+      if (session.socket !== socket || state.session !== session) return;
       socket.send(
         JSON.stringify({
           v: 1,
@@ -305,6 +318,7 @@ async function connect(session) {
         }
       } else if (frame.type === 'error') {
         if (frame.error?.code === 'cursor_expired') session.cursor = null;
+        if (frame.error?.code === 'unauthorized') session.socketAuthRejected = true;
         socket.close();
       }
     });
@@ -1389,7 +1403,14 @@ $('assist').addEventListener('click', () => {
   });
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.session) queueUpdate(state.session, { view: state.view });
+  const session = state.session;
+  if (document.hidden || !session) return;
+  if (accessExpired(session)) {
+    closeSocket(session);
+    connectionLabel(false);
+  }
+  connect(session);
+  queueUpdate(session, { view: state.view });
 });
 setInterval(() => {
   const session = state.session;
