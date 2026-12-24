@@ -16,13 +16,15 @@ import (
 // Gateway owns network connections, rate limits and object byte transfers.
 // It has no SQL connection; all business authorization and mutations use RPC.
 type Gateway struct {
-	Config  Config
-	Redis   *redis.Client
-	Objects *Objects
-	Metrics Metrics
-	Log     *slog.Logger
-	remote  *remoteBusiness
-	kafka   *KafkaEvents
+	Config     Config
+	Redis      *redis.Client
+	Objects    *Objects
+	Metrics    Metrics
+	Log        *slog.Logger
+	remote     *remoteBusiness
+	kafka      *KafkaEvents
+	instanceID string // Unique across process restarts so stale routes can expire.
+	routes     *presenceRoutes
 }
 
 // OpenGateway constructs network clients without opening a SQL connection.
@@ -33,8 +35,10 @@ func OpenGateway(c Config) (*Gateway, error) {
 	if err := validateKafkaConfig(c); err != nil {
 		return nil, err
 	}
-	if c.KafkaGroup == "" {
-		return nil, errors.New("KAFKA_GROUP_ID is required per gateway")
+	if !c.KafkaTargetedRouting && c.KafkaGroup == "" {
+		return nil, errors.New(
+			"KAFKA_GROUP_ID is required in broadcast mode",
+		)
 	}
 	if err := validateTrustedProxies(c); err != nil {
 		return nil, err
@@ -48,13 +52,18 @@ func OpenGateway(c Config) (*Gateway, error) {
 	}
 	c.DSN = "" // SQL credentials are neither needed nor retained by this role.
 	g := &Gateway{
-		Config:  c,
-		Redis:   newRedisClient(c),
-		Objects: NewObjects(c),
-		Metrics: newMetrics(),
-		Log:     slog.New(slog.NewJSONHandler(os.Stdout, nil)),
-		remote:  remote,
-		kafka:   newKafkaEvents(c),
+		Config:     c,
+		Redis:      newRedisClient(c),
+		Objects:    NewObjects(c),
+		Metrics:    newMetrics(),
+		Log:        slog.New(slog.NewJSONHandler(os.Stdout, nil)),
+		remote:     remote,
+		kafka:      newKafkaEvents(c),
+		instanceID: id(),
+	}
+	g.routes = &presenceRoutes{
+		redis:     g.Redis,
+		namespace: g.Config.Namespace,
 	}
 	g.kafka.observeLag = func(age time.Duration) { g.Metrics.KafkaLag.Observe(age.Seconds()) }
 	return g, nil

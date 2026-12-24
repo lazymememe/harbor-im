@@ -63,35 +63,80 @@ func (k *KafkaEvents) Publish(ctx context.Context, uid, cursor int64) error {
 	return k.writer.WriteMessages(ctx, kafka.Message{Key: []byte(k.namespace + ":" + strconv.FormatInt(uid, 10)), Value: payload})
 }
 
-// Each API node MUST have a different group; sharing a group would load-balance
-// rather than broadcast hints across nodes. Commit only after local dispatch.
-func (k *KafkaEvents) Consume(ctx context.Context, group string, handle func(EventHint)) error {
-	if group == "" {
-		return errors.New("KAFKA_GROUP_ID is required for an API node")
-	}
-	reader := kafka.NewReader(kafka.ReaderConfig{Brokers: k.brokers, Topic: k.topic, GroupID: k.namespace + "." + group,
+func (k *KafkaEvents) newReader(group string) *kafka.Reader {
+	return kafka.NewReader(kafka.ReaderConfig{Brokers: k.brokers, Topic: k.topic, GroupID: k.namespace + "." + group,
 		MinBytes: 1, MaxBytes: 1 << 20, MaxWait: 100 * time.Millisecond, QueueCapacity: 128, StartOffset: kafka.FirstOffset,
-		// Checkpoint after local dispatch without serializing every hint on a
+		// Checkpoint after dispatch without serializing every hint on a
 		// coordinator round trip. Replayed hints are safe; MySQL cursors persist.
 		CommitInterval: 100 * time.Millisecond, SessionTimeout: 6 * time.Second, HeartbeatInterval: time.Second,
 		Dialer: &kafka.Dialer{Timeout: 2 * time.Second}, ReadBackoffMin: 100 * time.Millisecond, ReadBackoffMax: time.Second,
 	})
+}
+
+func (k *KafkaEvents) decodeHint(message kafka.Message) (EventHint, bool) {
+	var hint EventHint
+	if json.Unmarshal(message.Value, &hint) != nil || hint.Namespace != k.namespace || hint.UserID <= 0 || hint.Cursor <= 0 {
+		return EventHint{}, false
+	}
+	if k.observeLag != nil && !message.Time.IsZero() {
+		k.observeLag(max(0, time.Since(message.Time)))
+	}
+	return hint, true
+}
+
+// Consume checkpoints one record at a time after successful dispatch. Broadcast
+// gateways use separate groups, while targeted gateways share a routing group.
+func (k *KafkaEvents) Consume(ctx context.Context, group string, handle func(context.Context, EventHint) error) error {
+	if group == "" {
+		return errors.New("consumer group is required")
+	}
+	reader := k.newReader(group)
 	defer reader.Close()
 	for {
 		message, err := reader.FetchMessage(ctx)
 		if err != nil {
 			return err
 		}
-		var hint EventHint
 		// Invalid records and other deployment namespaces are ignored and committed;
 		// they cannot invent persistent events or bypass current resource permissions.
-		if json.Unmarshal(message.Value, &hint) == nil && hint.Namespace == k.namespace && hint.UserID > 0 && hint.Cursor > 0 {
-			if k.observeLag != nil && !message.Time.IsZero() {
-				k.observeLag(max(0, time.Since(message.Time)))
+		if hint, ok := k.decodeHint(message); ok {
+			if err := handle(ctx, hint); err != nil {
+				return err
 			}
-			handle(hint)
 		}
 		if err = reader.CommitMessages(ctx, message); err != nil {
+			return err
+		}
+	}
+}
+
+// ConsumeBatch checkpoints the original Kafka records only after the entire
+// batch succeeds. A failed dispatch can replay hints already sent to Redis.
+func (k *KafkaEvents) ConsumeBatch(ctx context.Context, group string, handle func(context.Context, []EventHint) error) error {
+	if group == "" {
+		return errors.New("consumer group is required")
+	}
+	reader := k.newReader(group)
+	defer reader.Close()
+	for {
+		messages, err := fetchHintBatch(ctx, reader)
+		if err != nil {
+			return err
+		}
+		hints := make([]EventHint, 0, len(messages))
+		for _, message := range messages {
+			if hint, ok := k.decodeHint(message); ok {
+				hints = append(hints, hint)
+			}
+		}
+		if len(hints) > 0 {
+			if err := handle(ctx, hints); err != nil {
+				return err
+			}
+		}
+		// Commit source records, including filtered hints, so each partition
+		// advances past every fetched record only after dispatch succeeds.
+		if err := reader.CommitMessages(ctx, messages...); err != nil {
 			return err
 		}
 	}
@@ -156,22 +201,59 @@ func (k *KafkaEvents) EnsureTopic(ctx context.Context) error {
 	}
 }
 
+// Targeted gateways share one group per namespace. Both batch sizes use the
+// same offsets, so toggling batching preserves the consumer's progress.
+const sharedEventRouterGroup = "event-router-v1"
+
 func (h *Hub) consumeKafka(ctx context.Context) {
-	for ctx.Err() == nil {
-		err := h.s.kafka.Consume(ctx, h.s.Config.KafkaGroup, func(hint EventHint) {
-			h.s.Metrics.KafkaConsumed.Inc()
+	group := h.s.Config.KafkaGroup
+	targeted := h.s.Config.KafkaTargetedRouting
+	if targeted {
+		group = sharedEventRouterGroup
+	}
+	handleHint := func(ctx context.Context, hint EventHint) error {
+		if targeted {
+			if err := h.routeEvent(ctx, hint); err != nil {
+				return err
+			}
+		} else {
 			h.wakeUser(hint.UserID)
-		})
+		}
+		h.s.Metrics.KafkaConsumed.Inc()
+		return nil
+	}
+	handleBatch := func(ctx context.Context, hints []EventHint) error {
+		if err := h.routeEvents(ctx, hints); err != nil {
+			return err
+		}
+		h.s.Metrics.KafkaConsumed.Add(float64(len(hints)))
+		return nil
+	}
+
+	for ctx.Err() == nil {
+		var err error
+		if targeted && h.s.Config.KafkaRouteBatching {
+			err = h.s.kafka.ConsumeBatch(ctx, group, handleBatch)
+		} else {
+			err = h.s.kafka.Consume(ctx, group, handleHint)
+		}
+
 		if err != nil && ctx.Err() == nil {
 			h.s.Metrics.KafkaErrors.Inc()
-			h.s.Log.Error("kafka consumer restarting", "error_class", errorClass(err))
+			h.s.Log.Error(
+				"kafka consumer restarting",
+				"error_class", errorClass(err),
+			)
 		}
+
 		timer := time.NewTimer(time.Second)
+
 		select {
 		case <-ctx.Done():
+			timer.Stop()
+			return
 		case <-timer.C:
 		}
-		timer.Stop()
 	}
 }
 
@@ -207,4 +289,62 @@ func (k *KafkaEvents) PublishBatch(ctx context.Context, hints []EventHint) error
 		messages = append(messages, kafka.Message{Key: []byte(k.namespace + ":" + strconv.FormatInt(h.UserID, 10)), Value: payload})
 	}
 	return k.writer.WriteMessages(ctx, messages...)
+}
+
+const (
+	routeBatchSize = 64
+	routeBatchWait = 2 * time.Millisecond
+)
+
+func fetchHintBatch(
+	ctx context.Context,
+	reader *kafka.Reader,
+) ([]kafka.Message, error) {
+	// Start the collection window after the first record arrives.
+	first, err := reader.FetchMessage(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	batch := make([]kafka.Message, 0, routeBatchSize)
+	batch = append(batch, first)
+
+	batchCtx, cancel := context.WithTimeout(ctx, routeBatchWait)
+	defer cancel()
+
+	for len(batch) < routeBatchSize {
+		msg, err := reader.FetchMessage(batchCtx)
+		if err != nil {
+			if ctx.Err() == nil &&
+				batchCtx.Err() == context.DeadlineExceeded &&
+				errors.Is(err, context.DeadlineExceeded) {
+				break
+			}
+			return nil, err
+		}
+		batch = append(batch, msg)
+	}
+	return batch, nil
+}
+
+// A single wakeup is enough for a user because sockets pull from their own
+// cursors. Preserve the highest hint cursor when coalescing.
+func mergeEventHints(hints []EventHint) []EventHint {
+	merged := make(map[int64]EventHint, len(hints))
+
+	for _, hint := range hints {
+		current, exists := merged[hint.UserID]
+
+		if !exists || hint.Cursor > current.Cursor {
+			merged[hint.UserID] = hint
+		}
+	}
+
+	result := make([]EventHint, 0, len(merged))
+
+	for _, hint := range merged {
+		result = append(result, hint)
+	}
+
+	return result
 }

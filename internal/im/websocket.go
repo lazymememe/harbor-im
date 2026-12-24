@@ -39,13 +39,23 @@ type queuedFrame struct {
 }
 
 type Hub struct {
-	s       *Gateway
-	mu      sync.Mutex
-	clients map[int64]map[*socket]struct{}
-	closed  bool
+	s                 *Gateway
+	mu                sync.Mutex
+	clients           map[int64]map[*socket]struct{}
+	closed            bool
+	allowedOps        map[string]bool
+	wsWriteBufferPool sync.Pool
 }
 
-func NewHub(s *Gateway) *Hub { return &Hub{s: s, clients: make(map[int64]map[*socket]struct{})} }
+func NewHub(s *Gateway) *Hub {
+	allowed := map[string]bool{}
+	for _, rt := range Routes {
+		if !rt.Public && rt.Op != "auth.logout" {
+			allowed[rt.Op] = true
+		}
+	}
+	return &Hub{s: s, clients: make(map[int64]map[*socket]struct{}), allowedOps: allowed, wsWriteBufferPool: sync.Pool{}}
+}
 
 func (h *Hub) enqueue(c *socket, v any) bool {
 	select {
@@ -119,18 +129,24 @@ func (h *Hub) Shutdown() {
 }
 
 func (h *Hub) Run(ctx context.Context) {
-	consumerCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
+	var wg sync.WaitGroup
+
+	wg.Add(2)
+
 	go func() {
-		defer close(done)
-		h.consumeKafka(consumerCtx)
+		defer wg.Done()
+		h.consumeKafka(ctx)
 	}()
-	defer func() {
-		cancel()
-		<-done
+
+	go func() {
+		defer wg.Done()
+		h.consumeGatewayEvents(ctx)
 	}()
-	defer h.Shutdown()
+
 	<-ctx.Done()
+
+	h.Shutdown()
+	wg.Wait()
 }
 
 func (h *Hub) presence(c *socket) {
@@ -142,6 +158,14 @@ func (h *Hub) presence(c *socket) {
 		pipe.ZAdd(ctx, key, redis.Z{Score: float64(time.Now().Add(45 * time.Second).Unix()), Member: c.id})
 		pipe.Expire(ctx, key, 90*time.Second)
 	}
+	// Reuse the presence round trip for the routing lease.
+	h.s.routes.refresh(
+		ctx,
+		pipe,
+		c.actor.UserID,
+		h.s.instanceID,
+		c.id,
+	)
 	_, _ = pipe.Exec(ctx)
 }
 
@@ -151,10 +175,12 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		h.s.writeError(w, r, e)
 		return
 	}
+
 	up := websocket.Upgrader{
 		CheckOrigin:      func(r *http.Request) bool { return h.s.originAllowed(r.Header.Get("Origin")) },
 		ReadBufferSize:   4096,
 		WriteBufferSize:  4096,
+		WriteBufferPool:  &h.wsWriteBufferPool,
 		HandshakeTimeout: 5 * time.Second,
 	}
 	conn, e := up.Upgrade(w, r, nil)
@@ -202,6 +228,12 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		h.s.Metrics.Connections.Dec()
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
+		_ = h.s.routes.remove(
+			cleanup,
+			a.UserID,
+			h.s.instanceID,
+			c.id,
+		)
 		for _, key := range []string{h.s.key(fmt.Sprintf("im:online:%d", a.UserID)), h.s.key("im:device:" + a.SessionID)} {
 			_ = h.s.Redis.ZRem(cleanup, key, c.id).Err()
 		}
@@ -220,16 +252,11 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		cancel()
 		_ = conn.Close()
+		// Stop presence renewal before the earlier defer removes the route.
 		wg.Wait()
 	}()
 	_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(60 * time.Second)) })
-	allowed := map[string]bool{}
-	for _, rt := range Routes {
-		if !rt.Public && rt.Op != "auth.logout" {
-			allowed[rt.Op] = true
-		}
-	}
 	for {
 		var req Envelope
 		if e := conn.ReadJSON(&req); e != nil {
@@ -246,7 +273,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			if req.Op == "ping" {
 				_, e = h.s.Authenticate(opCtx, c.access)
 				out = M{"pong": true}
-			} else if allowed[req.Op] {
+			} else if h.allowedOps[req.Op] {
 				out, e = dispatchOperation(opCtx, h.s, c.access, req.Op, req.Data)
 			} else {
 				e = &Fault{Status: 400, Code: "unknown_operation", Message: "operation not supported"}

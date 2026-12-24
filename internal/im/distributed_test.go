@@ -162,10 +162,11 @@ func testDistributed(t *testing.T, base Config) {
 			cctx, stop := context.WithCancel(ctx)
 			v := consumer{make(chan EventHint, 16), stop, make(chan error, 1)}
 			go func() {
-				v.done <- business.kafka.Consume(cctx, group, func(h EventHint) {
+				v.done <- business.kafka.Consume(cctx, group, func(_ context.Context, h EventHint) error {
 					if h.UserID == uid {
 						v.events <- h
 					}
+					return nil
 				})
 			}()
 			return v
@@ -212,6 +213,14 @@ func testDistributed(t *testing.T, base Config) {
 		receive(first.events, 2)
 		receive(second.events, 2)
 	})
+	t.Run("KafkaTargetedGatewayRouting", func(t *testing.T) { testKafkaTargetedGatewayRouting(t, c) })
+	t.Run("KafkaBatchedGatewayRouting", func(t *testing.T) {
+		batched := c
+		batched.KafkaRouteBatching = true
+		testKafkaTargetedGatewayRouting(t, batched)
+	})
+	t.Run("KafkaRoutingFailureReplaysHint", func(t *testing.T) { testKafkaRoutingFailureReplay(t, business.kafka) })
+	t.Run("KafkaBatchFailureReplaysAllHints", func(t *testing.T) { testKafkaBatchFailureReplay(t, business.kafka) })
 	t.Run("OutboxPublishFailureThenRecovery", func(t *testing.T) {
 		u := user(t, gateway)
 		var jobID int64

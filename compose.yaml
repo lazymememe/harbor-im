@@ -25,6 +25,8 @@ x-app: &app
     SEND_MESSAGE_BATCHING: ${SEND_MESSAGE_BATCHING:-true}
     KAFKA_BROKERS: &kafka-brokers kafka:9092
     KAFKA_TOPIC: &kafka-topic ${KAFKA_TOPIC:-harbor-im.events}
+    KAFKA_TARGETED_ROUTING: ${KAFKA_TARGETED_ROUTING:-false}
+    KAFKA_ROUTE_BATCHING: ${KAFKA_ROUTE_BATCHING:-false}
     GRPC_SERVICE_TOKEN: ${GRPC_SERVICE_TOKEN:?run scripts/init-env.sh}
     PUSH_PROVIDER: ${PUSH_PROVIDER:-local}
     ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:18080,http://127.0.0.1:18080,http://localhost:18081,http://127.0.0.1:18081}
