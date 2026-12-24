@@ -88,6 +88,8 @@ func (s *Service) SyncEvents(ctx context.Context, access string, in SyncEventsCo
 }
 
 // SyncSnapshot executes sync.snapshot.
+// The cursor and metadata must come from the same snapshot so catch-up starts
+// at the point represented by the returned state.
 func (s *Service) SyncSnapshot(ctx context.Context, access string, in SyncSnapshotCommand) (any, error) {
 	return s.withActor(ctx, access, sql.LevelRepeatableRead, func(t *Tx, a Actor) any {
 		u := t.one("SELECT id,username,display_name,bio,avatar_id,event_seq FROM users WHERE id=?", a.UserID)

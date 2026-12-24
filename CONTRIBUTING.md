@@ -39,6 +39,12 @@ make test-tools       # Regression tests for development scripts
 - Preserve cancellation propagation, idempotency keys, and lease validation. Keep external network operations outside transactions that hold database locks.
 - Error logs must never contain passwords, tokens, full request bodies, or message contents.
 
+## Comments and Compatibility
+
+- Use comments for constraints that are hard to infer from the code, such as lock ordering, transaction boundaries, idempotent retries, and fallback behavior. Place each comment where the code relies on the constraint. Clear names and routine control flow can stand on their own.
+- When changing HTTP, WebSocket, or RPC behavior, check the affected entry points, protocol documentation, and existing clients. For messages, events, or background queues, verify retries, catch-up after reconnect, duplicate delivery, or lease expiry as applicable.
+- When changing authorization or visibility, verify both allowed and denied paths. Use existing test entry points and add coverage for regressions the current cases would miss.
+
 ## Python, Shell, and Web Pages
 
 - Use Ruff for Python formatting and static analysis. Annotate inputs and return types at public boundaries.

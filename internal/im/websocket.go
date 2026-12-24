@@ -326,6 +326,7 @@ func (h *Hub) writer(c *socket) {
 }
 
 func (h *Hub) events(c *socket, cursor int64) {
+	// Poll even without a wakeup so a missed hint cannot strand durable events.
 	interval := time.Second
 	tick := time.NewTicker(interval)
 	defer tick.Stop()

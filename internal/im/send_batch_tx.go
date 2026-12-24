@@ -104,6 +104,7 @@ func (t *Tx) stageMessageBatch(batch []messageSendRequest) []batchMessageResult 
 			fp := messageFingerprint(cmd)
 			key := messageKey{actor.UserID, cmd.ClientMsgID}
 			if previous, found := byKey[key]; found {
+				// The original and its retry get the same database ID after insertion.
 				results[i].ack = messageDuplicateACK(cid, previous.seq, 0, previous.fingerprint, fp)
 				return
 			}

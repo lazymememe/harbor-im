@@ -111,6 +111,7 @@ func (b *messageBatcher) run(cid int64, queue chan messageSendRequest) {
 		}
 		timer.Stop()
 		b.process(batch)
+		// Check emptiness under the enqueue lock so a sender cannot use a retiring queue.
 		b.mu.Lock()
 		if len(queue) == 0 {
 			delete(b.queues, cid)

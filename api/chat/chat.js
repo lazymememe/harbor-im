@@ -303,6 +303,7 @@ async function connect(session) {
       );
     });
     socket.addEventListener('message', ({ data }) => {
+      // Ignore frames from sockets superseded by reconnect or sign-in.
       if (session.socket !== socket || state.session !== session) return;
       const frame = JSON.parse(data);
       if (frame.type === 'ack' && frame.request_id === 'auth') {
