@@ -41,22 +41,9 @@ OpenAPI 1.1.0：50 个路径、59 个操作、63 个 schema；定义和内部引
 - 节点恢复演练（`evidence-v2/node-failure.txt`）
 - Worker 指标（`evidence-v2/worker-metrics.txt`）
 
-## 本轮实测
+## 性能测试
 
-与首版使用同一台 Linux amd64 / i7-14650HX / 24 逻辑 CPU / 约 14 GiB 内存的开发机器。Go 1.27.0、真实 Docker MySQL/Redis/MinIO、双 API + Worker。
-
-单会话、HTTP 文本持久化发送，300 条、8 并发：
-
-| 指标 | 结果 |
-|---|---:|
-| 总耗时 | 2.485 秒 |
-| 吞吐 | 120.71 次/秒 |
-| p50 | 65.724 ms |
-| p95 | 80.194 ms |
-| p99 | 84.339 ms |
-| 失败 | 0 |
-
-原始 JSON（`evidence-v2/load-300-c8.json`），时间为 2026-11-07 01:45（Asia/Shanghai）。这是一次短时验证，不足以断言性能提升，也不是 WebSocket 容量测试。
+本版仅验证了单会话 HTTP 发送，不代表 WebSocket 容量。代表性场景见[压测摘要](benchmarks/README.md)。
 
 ## 兼容变化与剩余范围
 

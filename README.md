@@ -141,31 +141,7 @@ The message persistence ACK, device delivery, and user read receipts each have d
 
 ## Performance Benchmarks
 
-The following figures come from historical benchmark reports in this repository, which include test resources, workload models, and reproduction instructions.
-
-### End-to-End Latency for Cross-Gateway Direct Messages
-
-The test used 5,000 active WebSocket connections, 2,500 cross-gateway chat pairs, and a rate of 200 messages per second for 60 seconds. Recipients fetched and verified message bodies over HTTP after receiving events, for a total of 12,000 messages.
-
-| Metric | P95 | P99 |
-| --- | ---: | ---: |
-| Persistence ACK | 26.18 ms | 32.09 ms |
-| Recipient receives event | 33.60 ms | 41.50 ms |
-| Recipient retrieves message body | 37.32 ms | 46.29 ms |
-
-[Full Benchmark Report](docs/evidence-p99-50ms-20261128/RESULTS.md) · [Load Testing Script](scripts/test-outbox-5000.sh)
-
-### Batched Message Persistence in a 500-Member Group
-
-The test used a single 500-member group, 200 text messages, and bursts of 8 concurrent messages. The MySQL instance was limited to 1 CPU and 512 MiB of memory. The following figures are the median of three runs after warm-up, covering the persistence path through the business service and MySQL.
-
-| Metric | Individual Transactions | Batched Transactions |
-| --- | ---: | ---: |
-| Persistence throughput | 37.71 msg/s | 73.18 msg/s |
-| ACK P95 | 222.65 ms | 151.61 ms |
-| Transaction count | 200 | 25 |
-
-[Batch Sending Benchmark Report](docs/evidence-send-batching-20261218/RESULTS.md)
+See the [benchmark summary](docs/benchmarks/README.md) for cross-gateway message latency, group message batching, and worker throughput. It includes workload definitions and links to the original measurements.
 
 ## Development and Testing
 
@@ -211,7 +187,7 @@ harbor-im/
 | [Contributing Guide](CONTRIBUTING.md) | Development standards and testing workflow |
 | [Database Version Compatibility](docs/project-versions.md) | MySQL versions and migration of existing data |
 
-Historical benchmark reports are located in `docs/evidence-*` and record experimental results for the source code versions tested at the time. Full raw run logs and temporary snapshots are generated locally by the test scripts.
+Test scripts generate raw logs and temporary snapshots locally.
 
 ## License
 

@@ -57,25 +57,9 @@
 
 两个 API 的 readyz 均返回 ready，Worker metrics 可访问，测试后 Outbox pending 为 0：运行容器（`evidence/compose-ps.txt`）、Worker 指标（`evidence/worker-metrics.txt`）。
 
-## 实测压测
+## 性能测试
 
-负载为**一个发送者向一个会话发送 HTTP 文本消息**，走认证、Redis 限流、MySQL 消息/事件/Outbox 提交；两个 API 和 Worker 均运行，但负载只打 API 1。接收者不保持 WebSocket；排除账号准备时间，没有测量移动网络、群广播、大文件或长连接上限。
-
-| 时间（Asia/Shanghai） | 请求数 | 并行请求 | 总耗时 | 吞吐 | p50 | p95 | p99 | 失败 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2026-11-07 00:55 | 300 | 8 | 2.614 s | 114.77 次/s | 69.54 ms | 82.41 ms | 89.93 ms | 0 |
-| 2026-11-07 00:57 | 600 | 32 | 4.592 s | 130.66 次/s | 245.13 ms | 286.76 ms | 297.84 ms | 0 |
-
-原始 JSON：300/8（`evidence/load-300-c8.json`）、600/32（`evidence/load-600-c32.json`）。单会话顺序锁和用户事件锁会串行化写入，所以加并发会增加排队延迟。不能用这些数据推导“支持 N 万用户/连接”。
-
-复现：
-
-```bash
-go run ./cmd/load -n 300 -c 8
-go run ./cmd/load -n 600 -c 32
-```
-
-每次生成独立账号与会话并保留测试数据供检查。默认用户限流 1000/分钟，所以脚本单次最多 900 条，不通过关闭限流制造不真实结果。
+本版仅验证了单会话 HTTP 发送，不代表 WebSocket 容量。代表性场景见[压测摘要](benchmarks/README.md)。
 
 ## 备份恢复
 

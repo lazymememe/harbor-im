@@ -81,4 +81,4 @@ Outbox 默认使用 4 个消费者；通知默认允许 8 条并发处理，通�
 
 重试完全由数据库 attempts/available_at/lease_token 控制，网络调用不占数据库事务。WebSocket 连接读写和事件循环保持专用协程。增加消费并发也增加空闲查询和连接占用，需要结合数据库预算配置。
 
-批量积压测试中，固定 worker 比同并发 agilePool 快约 5%–19%；双突发测试中表现接近，agilePool 未展现明确资源优势，因此最终采用原生 worker，并移除 agilePool 依赖。历史结果见 [Worker 并发验证](worker-performance.md) 与 [波动负载补测](worker-burst-performance.md)。
+固定 worker 在积压测试中吞吐更高，双突发测试中与 agilePool 表现接近，因此采用原生 worker。见[压测摘要](benchmarks/README.md#worker)。

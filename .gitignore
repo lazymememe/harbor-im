@@ -29,10 +29,7 @@ node_modules/
 /.idea/
 /.visualizations/
 /output/
-/docs/evidence*/**
-!/docs/evidence*/**/
-!/docs/evidence*/*.md
-!/docs/evidence*/**/*.md
+/docs/evidence*/
 
 certs/*.key
 certs/*.crt

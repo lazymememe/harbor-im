@@ -18,6 +18,7 @@ output
 .mysql-bench-build
 .idea
 docs/evidence*
+docs/benchmarks/
 *.env
 **/*.env
 backups
