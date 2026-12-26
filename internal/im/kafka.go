@@ -178,14 +178,19 @@ func (k *KafkaEvents) EnsureTopic(ctx context.Context) error {
 	if k.transport != nil {
 		k.transport.CloseIdleConnections()
 	}
-	// Controller acceptance precedes broker metadata propagation. Wait for
-	// advertised leaders, rather than relying on an incidental publish delay.
+	// A broker can advertise a leader before it serves the partition.
+	// Probe each leader without writing synthetic events.
 	for {
 		partitions, err := conn.ReadPartitions(k.topic)
 		ready := err == nil && len(partitions) != 0
 		for _, partition := range partitions {
 			if partition.Leader.ID < 0 || partition.Leader.Host == "" || partition.Leader.Port <= 0 {
 				ready = false
+				break
+			}
+			if err = k.checkLeader(ctx, partition); err != nil {
+				ready = false
+				break
 			}
 		}
 		if ready {
@@ -195,10 +200,25 @@ func (k *KafkaEvents) EnsureTopic(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return ctx.Err()
+			return errors.Join(ctx.Err(), err)
 		case <-timer.C:
 		}
 	}
+}
+
+func (k *KafkaEvents) checkLeader(ctx context.Context, partition kafka.Partition) error {
+	conn, err := kafka.DialPartition(ctx, "tcp", k.brokers[0], partition)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		if err := conn.SetDeadline(deadline); err != nil {
+			return err
+		}
+	}
+	_, err = conn.ReadLastOffset()
+	return err
 }
 
 // Targeted gateways share one group per namespace. Both batch sizes use the

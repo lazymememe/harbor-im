@@ -84,6 +84,23 @@ func TestGatewayRequiresRemoteAndDoesNotOpenSQL(t *testing.T) {
 	}
 }
 
+// Publish from a fresh client before consumer startup can mask a leader readiness race.
+func testKafkaImmediatePublish(t *testing.T, c Config) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	c.KafkaTopic += "-immediate-" + id()
+	if err := InitKafka(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	events := newKafkaEvents(c)
+	defer events.Close()
+	for uid := int64(1001); uid <= 1003; uid++ {
+		if err := events.Publish(ctx, uid, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func testDistributed(t *testing.T, base Config) {
 	c := base
 	c.KafkaBrokers = env("HARBOR_KAFKA_BROKERS", "127.0.0.1:19092")
@@ -100,6 +117,9 @@ func testDistributed(t *testing.T, base Config) {
 	if err = business.InitKafka(ctx); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("KafkaImmediatePublish", func(t *testing.T) {
+		testKafkaImmediatePublish(t, c)
+	})
 	applyTestServerTLS(t, &c)
 	business.Config = c
 	server, err := business.NewRPCServer()
