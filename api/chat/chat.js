@@ -572,14 +572,27 @@ function scrollToBottom() {
 async function loadMessages(view, { reset = false } = {}) {
   const version = ++view.version;
   try {
-    const response = await api(`${messagePath(view)}?limit=${pageSize}`);
-    if (state.view !== view || view.version !== version) return;
+    const cachedSeq = reset ? undefined : view.rows.at(-1)?.seq;
+    const recent = [];
+    let before;
+    let fullPage;
+    // Fetch back to the cache before publishing rows or advancing the read receipt.
+    do {
+      const cursor = before ? `&before=${before}` : '';
+      const page = (await api(`${messagePath(view)}?limit=${pageSize}${cursor}`)) || [];
+      if (state.view !== view || view.version !== version) return;
+      if (before !== undefined && page.length && page[0].seq >= before) {
+        throw new Error('消息分页异常，请稍后重试。');
+      }
+      recent.push(...page);
+      fullPage = page.length === pageSize;
+      before = page.at(-1)?.seq;
+    } while (fullPage && cachedSeq !== undefined && before > cachedSeq + 1);
+
     const stick = reset || nearEnd();
-    const recent = response || [];
-    const oldest = recent.at(-1)?.seq;
-    const older = !reset && oldest ? view.rows.filter((row) => row.seq < oldest) : [];
-    view.rows = [...older, ...recent.slice().reverse()];
-    view.hasOlder = older.length ? view.hasOlder : recent.length === pageSize;
+    const older = !reset && fullPage ? view.rows.filter((row) => row.seq < before) : [];
+    view.rows = [...older, ...recent.reverse()];
+    view.hasOlder = older.length ? view.hasOlder : fullPage;
     view.loading = false;
     renderMessages(view);
     if (!view.query && stick) scrollToBottom();

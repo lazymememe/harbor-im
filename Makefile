@@ -22,6 +22,7 @@ tools:
 	go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
 	go install mvdan.cc/sh/v3/cmd/shfmt@v3.14.1
 test-tools:
+	node --test scripts/tests/chat-history.test.cjs
 	$(PYTHON) -m unittest discover -s scripts/tests
 vet:
 	go vet ./...
